@@ -49,6 +49,7 @@ Start with an **Issue**, or leave a comment on a Pull Request. You can also post
 
 **Important:** if you’re planning a major change, please discuss the idea in an Issue first. This saves time for everyone.
 
+--------------------------------------------------------------------------------------------------------------------------------------------
 
 # Правила участия (Contribution Guidelines)
 
