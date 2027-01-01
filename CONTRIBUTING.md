@@ -1,6 +1,6 @@
 # Contribution Guidelines
 
-Thanks for wanting to help with the **shark24** project! Here’s the best way to contribute.
+Thanks for wanting to help with the **QCC** project! Here’s the best way to contribute.
 
 ## How to propose changes
 
