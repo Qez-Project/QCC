@@ -1,21 +1,25 @@
-#ifndef QCC_MODULE_H
-#define QCC_MODULE_H
+#ifndef QCC_MODULE_H // Не допускает повторного объявления интерфейса модуля.
+#define QCC_MODULE_H // Активирует защиту заголовка.
 
-#include "../ast/ast.h"
+#include "../ast/ast.h" // Нужен BlockNode для результата загрузки модуля.
 
-/* Sets the source file used to find sibling modules; the path is copied. */
-void module_set_source_path(const char* source_path);
+/* Задаёт путь исходного файла, чтобы искать пользовательские модули рядом с ним.
+   Резолвер копирует путь и использует его после возврата из функции. */
+void module_set_source_path(const char* source_path); // Сохраняет контекст файла программы.
 
-/* Sets the executable directory used to find a bundled stdlib; the path is copied. */
-void module_set_stdlib_path(const char* executable_directory);
+/* Задаёт каталог исполняемого файла для поиска bundled stdlib.
+   Путь копируется, поэтому вызывающий код может освободить исходную строку. */
+void module_set_stdlib_path(const char* executable_directory); // Сохраняет контекст установки QCC.
 
-/* Returns an allocated path, or NULL if the module cannot be found. */
-char* module_find(const char* name);
+/* Возвращает выделенный путь к найденному модулю или NULL, если поиск неуспешен.
+   Вызывающий код отвечает за освобождение возвращённой строки. */
+char* module_find(const char* name); // Находит файл модуля по имени.
 
-/* Loads and parses a module. The returned AST is owned by the module cache. */
-BlockNode* module_load(const char* name);
+/* Загружает и разбирает модуль; возвращённым AST владеет кэш модулей.
+   Повторная загрузка имени возвращает ранее созданный AST. */
+BlockNode* module_load(const char* name); // Возвращает корневой блок AST модуля.
 
-/* Frees cached module ASTs and the configured source directory. */
-void module_clear_cache(void);
+/* Освобождает кэшированные AST и сохранённые пути поиска. */
+void module_clear_cache(void); // Сбрасывает состояние резолвера.
 
-#endif
+#endif // Завершает защиту заголовка.
