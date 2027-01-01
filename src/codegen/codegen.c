@@ -14,9 +14,39 @@
 #include "codegen.h" // Подключение заголовка codegen | Connecting codegen header
 
 #include <stdio.h>  // fprintf, snprintf | fprintf, snprintf
+#include <inttypes.h> // PRIu32 для кодирования зарезервированной цели вызова.
 #include <string.h> // strcmp | strcmp
 #include <stdlib.h> // free | free
+#include <stdint.h> // uint32_t для идентификатора нативного вызова.
+#include <native_targets.h> // Разделяемые с QezVM ID native-вызовов.
 #include "../common/xalloc.h" // xrealloc | xrealloc
+
+static int native_target_for_name(const char* name, uint32_t* target) { // Преобразует имя встроенной функции в зарезервированную цель.
+    if (strcmp(name, "__native_print") == 0) { // Находит вывод без перевода строки.
+        *target = QEZVM_NATIVE_PRINT_TARGET; // Использует общий с VM идентификатор.
+        return 1; // Сообщает, что вызов не требует поиска функции в AST.
+    } // Завершает сопоставление print.
+    if (strcmp(name, "__native_println") == 0) { // Находит вывод с переводом строки.
+        *target = QEZVM_NATIVE_PRINTLN_TARGET; // Использует общий с VM идентификатор.
+        return 1; // Сообщает, что вызов не требует поиска функции в AST.
+    } // Завершает сопоставление println.
+    return 0; // Оставляет обычные Qora-функции без изменений.
+} // Завершает сопоставление имени native-функции.
+
+static int is_native_target_argument(const char* argument) { // Отличает уже закодированный native target от индекса функции.
+    if (!argument) return 0; // Обычная ошибка отсутствующей цели остаётся сериализатору.
+    uint32_t target; // Принимает идентификатор при сопоставлении известного имени.
+    char encoded[32]; // Хранит десятичную запись зарезервированной цели.
+    if (native_target_for_name("__native_print", &target)) { // Получает общий ID print.
+        snprintf(encoded, sizeof(encoded), "%" PRIu32, target); // Формирует формат аргумента Bytecode.
+        if (strcmp(argument, encoded) == 0) return 1; // Не запускает AST-поиск для native print.
+    } // Завершает проверку print.
+    if (native_target_for_name("__native_println", &target)) { // Получает общий ID println.
+        snprintf(encoded, sizeof(encoded), "%" PRIu32, target); // Формирует формат аргумента Bytecode.
+        if (strcmp(argument, encoded) == 0) return 1; // Не запускает AST-поиск для native println.
+    } // Завершает проверку println.
+    return 0; // Считает остальные аргументы адресами Qora-функций.
+} // Завершает распознавание зарезервированной цели.
 
 typedef struct LoopContext { // Контекст переходов для текущего вложенного цикла.
     int continue_target; // Адрес начала проверки условия для continue.
@@ -248,7 +278,14 @@ static int gen_node(Bytecode* bc, const ASTNode* node, LoopContext* loop) { // �
                 if (gen_node(bc, n->arguments[i], loop) != 0) return -1; // Вычисляет очередной аргумент.
                 emit_conversion(bc, n->parameter_types[i]); // Подготавливает тип аргумента, ожидаемый параметром.
             } // Завершает помещение аргументов на стек.
-            bytecode_add_call(bc, n->name, n->argument_count); // Записывает вызов для последующего патчинга адреса.
+            uint32_t native_target; // Проверяет, является ли вызов встроенной функцией.
+            if (native_target_for_name(n->name, &native_target)) { // Отделяет native от разрешаемых по AST вызовов.
+                char target[32]; // Готовит текстовое представление поля адреса.
+                snprintf(target, sizeof(target), "%" PRIu32, native_target); // Записывает согласованный native ID.
+                bytecode_add_call(bc, target, n->argument_count); // Кодирует OP_CALL без поиска определения в AST.
+            } else { // Оставляет вызовы функций Qora по имени до общего patch-прохода.
+                bytecode_add_call(bc, n->name, n->argument_count); // Записывает обычный вызов для разрешения по AST.
+            } // Завершает выбор native или обычного вызова.
             return 0; // Сообщает об успешной генерации вызова.
         } // Завершает генерацию узла вызова.
         
@@ -407,6 +444,7 @@ Bytecode* codegen_generate(BlockNode* block) { // Генерация байт-к
     for (int i = 0; i < bc->count; i++) { // Проходит по инструкциям для разрешения отложенных вызовов.
         Instruction* instruction = &bc->instructions[i]; // Получает очередную инструкцию байткода.
         if (instruction->op != OP_CALL) continue; // Пропускает опкоды, не являющиеся вызовами.
+        if (is_native_target_argument(instruction->arg)) continue; // Сохраняет reserved ID вместо поиска его как функции AST.
         int target_index = -1; // Отмечает отсутствие найденной целевой функции.
         for (int j = 0; j < block->count; j++) { // Ищет определение с именем, сохранённым в CALL.
             const FunctionNode* function = (const FunctionNode*)block->statements[j]; // Получает очередную сигнатуру AST.

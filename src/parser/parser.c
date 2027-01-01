@@ -88,6 +88,51 @@ static void parser_error_expected(Parser* p, TokenType expected) { // Форми
     parser_error(p, peek(p).line, message); // Сообщает об ошибке на строке токена
 } // Завершает формирование стандартной ошибки типа
 
+static ParserFunction* find_function(Parser* p, const char* name); // Нужен импорту для проверки повторных имён.
+static ParserFunction* register_function(Parser* p, const char* name,
+                                         ValueType return_type,
+                                         const ValueType* parameter_types,
+                                         int parameter_count);
+
+int parser_register_module_functions(Parser* p, const BlockNode* module) { // Добавляет экспортированные функции в таблицу сигнатур программы.
+    if (!p || !module) return 0; // Защищает публичную точку интеграции от пустых аргументов.
+    for (int i = 0; i < module->count; i++) { // Просматривает верхний уровень импортированного AST.
+        ASTNode* node = module->statements[i]; // Получает текущий узел модуля.
+        if (node->type == NODE_IMPORT) continue; // Оставляет обработку вложенных импортов резолверу.
+        if (node->type != NODE_FUNC_DECL) { // Не допускает неожиданные узлы в таблице экспортов.
+            parser_error(p, 1, "module AST contains a non-function declaration"); // Сообщает о некорректном AST модуля.
+            return 0; // Останавливает регистрацию невалидного модуля.
+        } // Завершает проверку типа верхнеуровневого узла.
+
+        FunctionNode* definition = (FunctionNode*)node; // Получает имя, результат и параметры определения.
+        if (strcmp(definition->name, "main") == 0) { // Не позволяет модулю подменить точку входа программы.
+            parser_error(p, 1, "module cannot define 'main'"); // Объясняет зарезервированное имя main.
+            return 0; // Отказывает в регистрации точки входа из модуля.
+        } // Завершает проверку имени main.
+        if (find_function(p, definition->name)) { // Исключает неоднозначность между локальными и импортированными функциями.
+            char message[160]; // Резервирует текст диагностики дублирующего имени.
+            snprintf(message, sizeof(message), "function '%s' is defined more than once", definition->name); // Подставляет конфликтующее имя.
+            parser_error(p, 1, message); // Сообщает о повторном определении.
+            return 0; // Не регистрирует неоднозначную функцию.
+        } // Завершает проверку дубликата.
+
+        ValueType* parameter_types = NULL; // Подготавливает типы параметров для таблицы сигнатур.
+        if (definition->parameter_count > 0) { // Выделяет типы только для непустой сигнатуры.
+            parameter_types = xmalloc(sizeof(ValueType) * (size_t)definition->parameter_count); // Резервирует место для типов.
+            for (int j = 0; j < definition->parameter_count; j++) { // Собирает тип каждого параметра AST.
+                ParamNode* parameter = (ParamNode*)definition->parameters[j]; // Получает поля параметра.
+                parameter_types[j] = parameter->type; // Копирует тип для проверки вызова в основном файле.
+            } // Завершает копирование типов параметров.
+        } // Завершает подготовку сигнатуры.
+        ParserFunction* signature = register_function(p, definition->name, // Вносит экспортированное имя в общий реестр.
+                                                       definition->return_type, parameter_types, // Сохраняет тип результата и аргументов.
+                                                       definition->parameter_count); // Сохраняет ожидаемое количество аргументов.
+        signature->defined = 1; // Делает функцию доступной до разбора основного файла.
+        free(parameter_types); // Освобождает временный массив после копирования.
+    } // Завершает регистрацию функций модуля.
+    return 1; // Подтверждает наличие всех сигнатур в таблице парсера.
+} // Завершает регистрацию экспортов модуля.
+
 static int expect(Parser* p, TokenType type, Token* out) { // Требует заданный токен
     if (!check(p, type)) { // Проверяет обязательный тип
         parser_error_expected(p, type); // Сообщает о несоответствии
@@ -170,12 +215,35 @@ static ParserFunction* register_function(Parser* p, const char* name, // При�
     return function; // Возвращает зарегистрированную запись.
 } // Завершает регистрацию функции.
 
+static int is_function_name_token(TokenType type) { // Разрешает ключевые слова вывода в позиции имени функции.
+    return type == TOK_IDENT || type == TOK_PRINT || type == TOK_PRINTLN; // Другие ключевые слова не становятся именами.
+} // Завершает проверку имени функции.
+
+static void register_native_signatures(Parser* p) { // Сообщает парсеру сигнатуры функций, реализованных в QezVM.
+    ValueType string_parameter = TYPE_STRING; // Обе встроенные функции принимают строку.
+    ParserFunction* print = register_function(p, "__native_print", TYPE_VOID, &string_parameter, 1); // Регистрирует print.
+    ParserFunction* println = register_function(p, "__native_println", TYPE_VOID, &string_parameter, 1); // Регистрирует println.
+    print->defined = 1; // Разрешает вызовы без определения на языке Qora.
+    println->defined = 1; // Разрешает вызовы без определения на языке Qora.
+} // Завершает регистрацию встроенных сигнатур.
+
 static void collect_function_signatures(Parser* p) { // Предварительно собирает сигнатуры для прямых и последующих вызовов.
     int pos = 0; // Начинает просмотр с первого токена программы.
     while (pos < p->count && p->toks[pos].type != TOK_END) { // Идёт до конца потока токенов.
-        ValueType return_type = token_value_type(p->toks[pos++].type, 1); // Читает тип результата очередной функции.
-        if (return_type == TYPE_UNKNOWN || pos + 1 >= p->count || // Прерывает предварительный просмотр при неверном начале.
-            p->toks[pos].type != TOK_IDENT || p->toks[pos + 1].type != TOK_LPAREN) { // Проверяет начало объявления функции.
+        if (p->toks[pos].type == TOK_IMPORT) { // Пропускает директивы до сигнатур функций.
+            if (pos + 2 >= p->count || p->toks[pos + 1].type != TOK_IDENT ||
+                p->toks[pos + 2].type != TOK_SEMICOLON) return; // Оставляет неверный импорт основному парсеру для диагностики.
+            pos += 3; // Переходит после import, имени модуля и точки с запятой.
+            continue; // Ищет следующую директиву или сигнатуру.
+        } // Завершает обработку предварительной директивы.
+        int shorthand = p->toks[pos].type == TOK_FN; // Различает fn-декларацию и объявление с явным типом.
+        ValueType return_type = shorthand ? TYPE_VOID : // У fn без return-annotation результат имеет тип void.
+            token_value_type(p->toks[pos].type, 1); // Читает явный тип результата старого синтаксиса.
+        pos++; // Переходит к имени функции.
+        if (pos >= p->count) return; // Не читает имя за концом потока токенов.
+        if (return_type == TYPE_UNKNOWN || pos + 1 >= p->count || // Прерывает проход при неверном начале.
+            !is_function_name_token(p->toks[pos].type) || // Разрешает print/println как имена объявлений.
+            p->toks[pos + 1].type != TOK_LPAREN) { // Проверяет открывающую скобку заголовка.
             return; // Оставляет синтаксическую диагностику основному парсеру.
         } // Завершает распознавание заголовка.
         Token name = p->toks[pos++]; // Сохраняет имя функции для записи сигнатуры.
@@ -185,10 +253,31 @@ static void collect_function_signatures(Parser* p) { // Предваритель
         int parameter_count = 0; // Считает распознанные параметры.
         int parameter_capacity = 0; // Отслеживает выделенную ёмкость временного массива.
         int valid = 1; // Позволяет прервать предварительный проход на неверном заголовке.
-        if (p->toks[pos].type == TOK_VOID) { // Принимает void как обозначение пустого списка параметров.
+        if (shorthand && p->toks[pos].type != TOK_RPAREN) { // Разбирает `name: type` в краткой сигнатуре.
+            for (;;) { // Читает параметры до конца списка.
+                if (pos + 2 >= p->count || p->toks[pos].type != TOK_IDENT || // Требует имя и двоеточие.
+                    p->toks[pos + 1].type != TOK_COLON) { // Проверяет разделитель имени и типа.
+                    valid = 0; // Оставляет точную диагностику основному разбору.
+                    break; // Завершает предварительный проход по неверной сигнатуре.
+                } // Завершает проверку имени и двоеточия.
+                ValueType type = token_value_type(p->toks[pos + 2].type, 0); // Читает тип после двоеточия.
+                if (type == TYPE_UNKNOWN) { // Отклоняет неподдерживаемый тип параметра.
+                    valid = 0; // Помечает предварительный заголовок неверным.
+                    break; // Передаёт ошибку основному парсеру.
+                } // Завершает проверку типа.
+                pos += 3; // Пропускает имя, двоеточие и тип параметра.
+                if (parameter_count == parameter_capacity) { // Расширяет массив, если нужен новый слот.
+                    parameter_capacity = parameter_capacity ? parameter_capacity * 2 : 4; // Удваивает текущую ёмкость.
+                    parameter_types = xrealloc(parameter_types, sizeof(ValueType) * (size_t)parameter_capacity); // Сохраняет накопленные типы.
+                } // Завершает расширение массива типов.
+                parameter_types[parameter_count++] = type; // Добавляет текущий тип к сигнатуре.
+                if (pos >= p->count || p->toks[pos].type != TOK_COMMA) break; // Завершает список без следующей запятой.
+                pos++; // Переходит к имени следующего параметра.
+            } // Завершает просмотр кратких параметров.
+        } else if (!shorthand && p->toks[pos].type == TOK_VOID) { // Старый синтаксис принимает void для пустого списка.
             pos++; // Пропускает токен void.
-            if (p->toks[pos].type != TOK_RPAREN) valid = 0; // Проверяет, что после void сразу закрывающая скобка.
-        } else if (p->toks[pos].type != TOK_RPAREN) { // Разбирает список, если параметры присутствуют.
+            if (pos >= p->count || p->toks[pos].type != TOK_RPAREN) valid = 0; // Проверяет пустой список и границу массива.
+        } else if (!shorthand && p->toks[pos].type != TOK_RPAREN) { // Разбирает старый список тип-имя.
             for (;;) { // Читает параметры до конца списка.
                 if (pos >= p->count) { valid = 0; break; } // Защищает просмотр при неполном файле.
                 ValueType type = token_value_type(p->toks[pos++].type, 0); // Читает тип параметра, запрещая void.
@@ -635,6 +724,13 @@ static ASTNode* parse_primary(Parser* p) { // Разбирает атомарн�
         return ast_string_create(previous(p).value); // Создаёт узел строки
     } // Завершает текущую конструкцию или блок
 
+    if ((check(p, TOK_PRINT) || check(p, TOK_PRINTLN)) && // Проверяет ключевое слово, которое объявлено импортированной функцией.
+        find_function(p, peek(p).value)) { // Использует функцию модуля, если её сигнатура зарегистрирована.
+        Token name = advance(p); // Сохраняет лексему ключевого имени функции.
+        if (!expect(p, TOK_LPAREN, NULL)) return NULL; // Требует круглые скобки обычного вызова.
+        return parse_function_call(p, name); // Проверяет аргументы по сигнатуре модуля.
+    } // Завершает разбор импортированного print/println как вызова.
+
     if (match(p, TOK_IDENT)) { // Распознаёт имя переменной
         Token name = previous(p); // Сохраняет имя и строку ссылки.
         if (match(p, TOK_LPAREN)) return parse_function_call(p, name); // Разбирает вызов только после открывающей скобки.
@@ -759,6 +855,10 @@ static ASTNode* parse_while_statement(Parser* p) { // Разбирает цик�
 
 // === ОБНОВЛЕНО: print теперь требует скобки () ===
 static ASTNode* parse_statement(Parser* p) { // Разбирает один оператор
+    if (check(p, TOK_IMPORT)) { // Запрещает директивы импорта внутри тела функции.
+        parser_error(p, peek(p).line, "import is only allowed before function definitions"); // Показывает допустимое место импорта.
+        return NULL; // Не разбирает import как обычное выражение.
+    } // Завершает проверку места директивы.
     if (match(p, TOK_IF)) return parse_if_statement(p); // Перенаправляет разбор условия
     if (match(p, TOK_WHILE)) return parse_while_statement(p); // Перенаправляет разбор цикла
 
@@ -830,7 +930,8 @@ static ASTNode* parse_statement(Parser* p) { // Разбирает один оп
 
     if (match(p, TOK_CHAR_TYPE)) return parse_variable_declaration(p, TYPE_CHAR); // Проверяет объявление типа char.
 
-    if (check(p, TOK_PRINT) || check(p, TOK_PRINTLN)) { // Распознаёт оператор вывода
+    if ((check(p, TOK_PRINT) || check(p, TOK_PRINTLN)) && // Сохраняет встроенный оператор вывода.
+        !find_function(p, peek(p).value)) { // Передаёт имена импортированным функциям, когда они объявлены.
         int newline = match(p, TOK_PRINTLN); // Определяет режим с переводом строки
         if (!newline) match(p, TOK_PRINT); // Потребляет обычный оператор print
         // Если после print идет число/строка/переменная, 
@@ -954,14 +1055,42 @@ static void free_parameters(ASTNode** parameters, int count) { // Освобож
 } // Завершает освобождение параметров.
 
 static ASTNode* parse_function_definition(Parser* p) { // Разбирает сигнатуру и тело одного определения функции.
-    ValueType return_type = token_value_type(advance(p).type, 1); // Получает тип результата из первого токена.
+    int shorthand = match(p, TOK_FN); // Определяет короткую форму, у которой результат неявно void.
+    ValueType return_type = shorthand ? TYPE_VOID : // У fn без аннотации результата устанавливает void.
+        token_value_type(advance(p).type, 1); // Получает явный тип результата старого синтаксиса.
     Token name; // Сохраняет лексему имени для диагностики и AST.
-    if (!expect(p, TOK_IDENT, &name) || !expect(p, TOK_LPAREN, NULL)) return NULL; // Требует имя и открывающую скобку.
+    if (!is_function_name_token(peek(p).type)) { // Принимает идентификатор и ключевые имена print/println.
+        parser_error_expected(p, TOK_IDENT); // Сообщает о неверном имени определения.
+        return NULL; // Не продолжает обработку ошибочного заголовка.
+    } // Завершает проверку имени функции.
+    name = advance(p); // Сохраняет имя функции, включая его текст.
+    if (!expect(p, TOK_LPAREN, NULL)) return NULL; // Требует открывающую скобку параметров.
 
     ASTNode** parameters = NULL; // Готовит динамический массив узлов параметров.
     int parameter_count = 0; // Начинает с пустой сигнатуры.
     int parameter_capacity = 0; // Отмечает отсутствие выделенной ёмкости.
-    if (match(p, TOK_VOID)) { // Принимает void как альтернативную запись пустого списка.
+    if (shorthand && !check(p, TOK_RPAREN)) { // Разбирает список `имя: тип` короткой формы.
+        for (;;) { // Читает параметры до конца списка.
+            Token parameter_name; // Сохраняет имя текущего параметра.
+            if (!expect(p, TOK_IDENT, &parameter_name) || !expect(p, TOK_COLON, NULL)) { // Требует имя и двоеточие.
+                free_parameters(parameters, parameter_count); // Освобождает уже созданные параметры.
+                return NULL; // Прерывает ошибочный заголовок.
+            } // Завершает проверку имени и разделителя.
+            ValueType type = token_value_type(peek(p).type, 0); // Получает тип после двоеточия.
+            if (type == TYPE_UNKNOWN) { // Запрещает неизвестные и void-типы параметров.
+                parser_error(p, peek(p).line, "expected parameter type"); // Объясняет ошибку аннотации.
+                free_parameters(parameters, parameter_count); // Освобождает созданные до ошибки узлы.
+                return NULL; // Не принимает неподдерживаемый тип.
+            } // Завершает проверку типа параметра.
+            advance(p); // Потребляет токен типа.
+            if (parameter_count == parameter_capacity) { // Расширяет массив, если текущего места нет.
+                parameter_capacity = parameter_capacity ? parameter_capacity * 2 : 4; // Удваивает ёмкость или задаёт начальный размер.
+                parameters = xrealloc(parameters, sizeof(ASTNode*) * (size_t)parameter_capacity); // Сохраняет ранее созданные параметры.
+            } // Завершает расширение массива параметров.
+            parameters[parameter_count++] = ast_param_create(parameter_name.value, type); // Создаёт типизированный узел параметра.
+            if (!match(p, TOK_COMMA)) break; // Завершает список, если запятой больше нет.
+        } // Завершает разбор коротких параметров.
+    } else if (!shorthand && match(p, TOK_VOID)) { // Принимает void как альтернативную запись пустого старого списка.
         if (!check(p, TOK_RPAREN)) { // Проверяет, что после void не указаны параметры.
             parser_error_expected(p, TOK_RPAREN); // Сообщает о неверном пустом списке.
             return NULL; // Прерывает разбор заголовка.
@@ -1094,11 +1223,35 @@ static ASTNode* parse_function_definition(Parser* p) { // Разбирает с�
     return function; // Возвращает узел определения программе.
 } // Завершает разбор определения функции.
 
-BlockNode* parser_parse(Parser* p) { // Разбирает всю допустимую программу
+static ASTNode* parse_import(Parser* p) { // Разбирает верхнеуровневую директиву подключения модуля.
+    Token name; // Сохраняет имя модуля для создания AST-узла.
+    if (!expect(p, TOK_IMPORT, NULL) || !expect(p, TOK_IDENT, &name) ||
+        !expect(p, TOK_SEMICOLON, NULL)) return NULL; // Требует форму import <name>;.
+    return ast_import_create(name.value); // Сохраняет имя в AST независимо от времени жизни токена.
+} // Завершает разбор директивы import.
+
+static BlockNode* parser_parse_internal(Parser* p, int require_main) { // Разбирает программу или библиотечный модуль.
+    register_native_signatures(p); // Делает сигнатуры native-вызовов доступными и в qio.q.
     collect_function_signatures(p); // Делает сигнатуры доступными при разборе всех тел.
     BlockNode* block = ast_block_create(); // Создаёт корневой блок AST
+    int function_definition_started = 0; // Разрешает импорты только до первого определения функции.
     while (!check(p, TOK_END)) { // Разбирает объявления функций до конца файла.
-        if (token_value_type(peek(p).type, 1) == TYPE_UNKNOWN) { // Проверяет, что следующий верхнеуровневый элемент — функция.
+        if (check(p, TOK_IMPORT)) { // Обрабатывает импорт только на верхнем уровне.
+            if (function_definition_started) { // Запрещает директивы после начала определений.
+                parser_error(p, peek(p).line, "import must appear before function definitions"); // Объясняет допустимое место import.
+                ast_free((ASTNode*)block); // Освобождает уже собранное дерево.
+                return NULL; // Прерывает разбор программы с ошибкой.
+            } // Завершает проверку порядка директивы.
+            ASTNode* import = parse_import(p); // Проверяет имя модуля и завершающую точку с запятой.
+            if (!import) { // Прекращает разбор при синтаксически неверном импорте.
+                ast_free((ASTNode*)block); // Освобождает ранее добавленные узлы.
+                return NULL; // Передаёт ошибку вызывающему коду.
+            } // Завершает обработку ошибки импорта.
+            ast_block_add(block, import); // Хранит директиву в AST для последующей загрузки модулями.
+            continue; // Продолжает разбор следующих импортов или функций.
+        } // Завершает обработку верхнеуровневого import.
+        function_definition_started = 1; // После первого не-import элемента импорты уже запрещены.
+        if (!check(p, TOK_FN) && token_value_type(peek(p).type, 1) == TYPE_UNKNOWN) { // Проверяет начало объявления функции.
             parser_error(p, peek(p).line, "expected a function definition"); // Сообщает о недопустимом выражении вне функции.
             ast_free((ASTNode*)block); // Освобождает уже собранные определения.
             return NULL; // Прерывает разбор программы.
@@ -1114,11 +1267,21 @@ BlockNode* parser_parse(Parser* p) { // Разбирает всю допусти
         ast_free((ASTNode*)block); // Освобождает программу при лишних/ошибочных токенах.
         return NULL; // Прерывает разбор.
     } // Завершает проверку конца файла.
-    ParserFunction* main_function = find_function(p, "main"); // Ищет обязательную точку входа после разбора.
-    if (!main_function || !main_function->defined) { // Требует определённую точку входа, найденную в этом файле.
-        parser_error(p, peek(p).line, "program must define 'int main()'"); // Объясняет отсутствие обязательного main.
-        ast_free((ASTNode*)block); // Освобождает AST программы без точки входа.
-        return NULL; // Не разрешает перейти к генерации байткода.
-    } // Завершает проверку точки входа.
+    if (require_main) { // Проверяет точку входа только у самостоятельной программы.
+        ParserFunction* main_function = find_function(p, "main"); // Ищет обязательную точку входа после разбора.
+        if (!main_function || !main_function->defined) { // Требует main только в основной программе.
+            parser_error(p, peek(p).line, "program must define 'int main()'"); // Объясняет отсутствие обязательного main.
+            ast_free((ASTNode*)block); // Освобождает AST программы без точки входа.
+            return NULL; // Не разрешает перейти к генерации байткода.
+        } // Завершает проверку точки входа.
+    } // Завершает условную проверку main.
     return block; // Возвращает корневое дерево программы
 } // Завершает текущую конструкцию или блок
+
+BlockNode* parser_parse(Parser* p) { // Сохраняет требование main для обычной программы.
+    return parser_parse_internal(p, 1); // Не меняет прежнее поведение компиляции.
+} // Завершает разбор основной программы.
+
+BlockNode* parser_parse_module(Parser* p) { // Разбирает Qora-модуль без точки входа.
+    return parser_parse_internal(p, 0); // Позволяет библиотеке состоять только из функций.
+} // Завершает разбор модуля.

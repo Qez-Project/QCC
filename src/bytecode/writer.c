@@ -5,9 +5,11 @@
  */
 
 #include "writer.h" // Подключаем интерфейс сериализатора байт-кода
+#include <inttypes.h> // PRIu32 для распознавания native target.
 #include <stdint.h> // Подключаем фиксированные целочисленные типы
 #include <stdlib.h> // Подключаем преобразование строк и общие определения
 #include <string.h> // Подключаем функции копирования и длины строк
+#include <native_targets.h> // Использует те же зарезервированные ID, что и QezVM.
 
 #define QEZVM_MAGIC 0x515A564D // Определяем магическое число формата QZVM
 
@@ -75,6 +77,17 @@ static int jump_target_offset(const Bytecode* bc, const Instruction* ins,
 static int call_target_offset(const Bytecode* bc, const Instruction* ins, // Переводит индекс функции в байтовый адрес.
                               uint32_t* offset) { // Возвращает адрес через выходной параметр.
     if (!ins->arg || ins->operand < 0) return 0; // Отклоняет вызов без цели или с отрицательным числом аргументов.
+    char native_target[32]; // Подготавливает строковое представление зарезервированной цели.
+    snprintf(native_target, sizeof(native_target), "%" PRIu32, QEZVM_NATIVE_PRINT_TARGET); // Форматирует ID __native_print.
+    if (strcmp(ins->arg, native_target) == 0) { // Узнаёт native print до обработки как индекса инструкции.
+        *offset = QEZVM_NATIVE_PRINT_TARGET; // Записывает ID в прежнее поле адреса OP_CALL.
+        return 1; // Сохраняет неизменную структуру инструкции.
+    } // Завершает обработку native print.
+    snprintf(native_target, sizeof(native_target), "%" PRIu32, QEZVM_NATIVE_PRINTLN_TARGET); // Форматирует ID __native_println.
+    if (strcmp(ins->arg, native_target) == 0) { // Узнаёт native println до обработки обычного адреса.
+        *offset = QEZVM_NATIVE_PRINTLN_TARGET; // Записывает ID в прежнее поле адреса OP_CALL.
+        return 1; // Сохраняет неизменную структуру инструкции.
+    } // Завершает обработку native println.
     char* end = NULL; // Позволяет проверить, что индекс разобран полностью.
     long target = strtol(ins->arg, &end, 10); // Преобразует сохранённый индекс инструкции в число.
     if (!end || *end != '\0' || target < 0 || target >= bc->count) return 0; // Проверяет корректность и диапазон цели.
