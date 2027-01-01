@@ -1,5 +1,68 @@
 # QCC (Qora Compiler Collection) 🛠️
 
+**Compiler for the Qora programming language, written in C.**
+
+> ⚠️ **Warning:** The project is under active development. Code may be unstable, and some features may be missing. Stay tuned for updates!
+
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![Language: C](https://img.shields.io/badge/Language-C-lightgrey.svg)](https://en.wikipedia.org/wiki/C_(programming_language))
+[![Build: Make](https://img.shields.io/badge/Build-Makefile-blue.svg)]()
+[![Platform: macOS / Linux](https://img.shields.io/badge/Platform-macOS%20%2F%20Linux-blue.svg)]()
+
+---
+
+## 📖 About the Project
+
+**QCC** is the compiler for my own programming language, **Qora**.
+
+**Main goal:** Build a lightweight and understandable compiler that translates Qora code into bytecode for the **[QezVM](https://github.com/Qez-Project/QezVM)** virtual machine.
+
+The project is written from scratch in C (C11 standard) to keep full control over every compilation stage — from reading characters to generating bytecode.
+
+## 🏗 Compiler Architecture
+
+The project is split into logical modules (a classic compiler pipeline):
+- 📂 `src/lexer` — Lexical analyzer (tokenization, strings and numbers).
+- 📂 `src/parser` — Syntax analyzer (AST construction).
+- 📂 `src/ast` — Abstract Syntax Tree (AST).
+- 📂 `src/codegen` — Code generator (turns AST into instructions).
+- 📂 `src/bytecode` — Bytecode handling and writing `.qc` files for QezVM.
+- 📂 `src/common` — Shared structures and utilities (safe memory allocation).
+
+To save bytecode to a file, specify a name after `-o`. QCC automatically adds the `.qc` extension if it is missing:
+
+```sh
+./build/qcc examples/hello.q -o test
+# Creates test.qc
+```
+
+`make test` runs compiler tests and integration scenarios: QCC saves `.qc`, QezVM executes it, and the tests compare stdout and the exit code. It covers loops, `break`/`continue`, computed `return`, `add` functions, `void` calls, recursion, and preservation of the caller's variables.
+
+Functions are defined by return type, name, and typed parameters, e.g. `int add(int a, int b)`. Signatures are collected for the whole source file, so a function can be defined after its call site. Only definitions in a single `.q` file are supported so far; prototypes and `import` are not available yet. The entry point is `int main()` with no parameters; its `return` sets the process exit code. By default QezVM is expected in the neighboring `../QezVM` directory; for a different path, set `QEZVM_DIR`.
+
+## 📝 Qora Code Example
+
+`print(...)` outputs a value without a trailing newline; `println(...)` adds a newline after the output.
+A variable can be changed by assignment, e.g. `x = 20;`.
+Supported features include `if`/`else if`/`else` conditions, `while` loops, comparisons `==`, `!=`, `<`, `<=`, `>`, `>=`, and logical `&&`, `||`, `!`. Logical `&&` and `||` use short-circuit evaluation; unary minus produces negative numbers. Inside loops, `break;` and `continue;` are available. Compound assignments `+=`, `-=`, `*=`, `/=` are also supported.
+Standalone expressions such as `42;` are allowed as statements; their result is discarded.
+Single-line comments start with `//` and run to the end of the line.
+
+```qora
+int main() {
+let x = 10;
+let y = x * 2 + 3;
+bool enabled = true;
+bool finished = 0;
+print(y);
+println(enabled);
+println("Say Hello Qora!");
+}
+```
+
+
+# QCC (Qora Compiler Collection) 🛠️
+
 **Компилятор для языка программирования Qora, написанный на C.**
 
 > ⚠️ **Внимание:** Проект находится в активной стадии разработки. Код может быть нестабильным, а функции — отсутствовать. Следите за обновлениями!
