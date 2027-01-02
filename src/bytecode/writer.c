@@ -106,15 +106,13 @@ int bytecode_write_file(const Bytecode* bc, const char* filename) { // Сери�
     if (!file) return 1; // Сообщаем об ошибке открытия
 
     // 1. Записываем магию
-    uint32_t magic = QEZVM_MAGIC; // Загружаем магическое число формата
-    if (fwrite(&magic, sizeof(uint32_t), 1, file) != 1) { // Проверяем запись магии
+    if (!write_u32_le(file, QEZVM_MAGIC)) { // Записываем magic в little-endian
         fclose(file); // Закрываем файл после ошибки записи
         return 1; // Сообщаем об ошибке
     } // Завершаем проверку записи магии
 
     // 2. Записываем количество инструкций
-    uint32_t count = bc->count; // Получаем число инструкций
-    if (fwrite(&count, sizeof(uint32_t), 1, file) != 1) { // Проверяем запись числа инструкций
+    if (!write_u32_le(file, (uint32_t)bc->count)) { // Записываем count в little-endian
         fclose(file); // Закрываем файл после ошибки записи
         return 1; // Сообщаем об ошибке
     } // Завершаем проверку записи числа инструкций

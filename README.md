@@ -38,7 +38,7 @@ To save bytecode to a file, specify a name after `-o`. QCC automatically adds th
 
 `make test` runs compiler tests and integration scenarios: QCC saves `.qc`, QezVM executes it, and the tests compare stdout and the exit code. It covers `while`/`for` loops, `break`/`continue`, computed `return`, `add` functions, `void` calls, recursion, and preservation of the caller's variables.
 
-Functions are defined by return type, name, and typed parameters, e.g. `int add(int a, int b)`. Signatures are collected for the whole source file, so a function can be defined after its call site. `import module;` is supported for library modules; the bundled standard library currently provides the basic `qio` module with `print(string)` and `println(string)`. User modules can also be imported, but function prototypes are not supported yet. The entry point is `int main()` with no parameters; its `return` sets the process exit code. By default QezVM is expected in the neighboring `../QezVM` directory; for a different path, set `QEZVM_DIR`.
+Functions are defined by return type, name, and typed parameters, e.g. `int add(int a, int b)`. Signatures are collected for the whole source file, so a function can be defined after its call site. `import module;` is supported for library modules. The bundled standard library in `stdlib/` provides `qio`, imported as `import qio;`, with `print(string)` and `println(string)`. User modules can also be imported, but function prototypes are not supported yet. The entry point is `int main()` with no parameters; its `return` sets the process exit code. By default QezVM is expected in the neighboring `../QezVM` directory; for a different path, set `QEZVM_DIR`.
 
 ## 📝 Qora Code Example
 
@@ -101,7 +101,7 @@ println("Say Hello Qora!");
 
 `make test` запускает тесты компилятора и интеграционные сценарии: QCC сохраняет `.qc`, QezVM исполняет его, а тесты сравнивают stdout и код завершения. Проверяются циклы, `break`/`continue`, вычисляемый `return`, функции `add`, `void`-вызовы, рекурсия и сохранность переменных вызывающей функции.
 
-Функции задаются типом результата, именем и типизированными параметрами, например `int add(int a, int b)`. Сигнатуры собираются для всего исходного файла, поэтому функцию можно определить после места вызова. Поддерживается `import module;`: в стандартной библиотеке пока есть только базовый модуль `qio` с функциями `print(string)` и `println(string)`. Также можно подключать пользовательские модули; прототипы функций пока не поддерживаются. Точка входа — `int main()` без параметров; её `return` задаёт код завершения процесса. По умолчанию QezVM ожидается в соседнем каталоге `../QezVM`; для другого пути укажи `QEZVM_DIR`.
+Функции задаются типом результата, именем и типизированными параметрами, например `int add(int a, int b)`. Сигнатуры собираются для всего исходного файла, поэтому функцию можно определить после места вызова. Поддерживается `import module;`. В стандартной библиотеке `stdlib/` есть модуль `qio`, который подключается как `import qio;` и предоставляет `print(string)` и `println(string)`. Также можно подключать пользовательские модули; прототипы функций пока не поддерживаются. Точка входа — `int main()` без параметров; её `return` задаёт код завершения процесса. По умолчанию QezVM ожидается в соседнем каталоге `../QezVM`; для другого пути укажи `QEZVM_DIR`.
 
 ## 📝 Пример кода на Qora
 
