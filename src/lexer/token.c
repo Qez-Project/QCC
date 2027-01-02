@@ -21,6 +21,9 @@
 // ------------------------------------------------------------
 const char* token_type_name(TokenType type) { // Имя типа токена | Token type name
     switch (type) { // Смотрим на тип | Check type
+        case TOK_IMPORT:    return "'import'";       // Директива подключения модуля
+        case TOK_FN:        return "'fn'";           // Короткое объявление функции.
+        case TOK_COLON:     return "':'";            // Разделитель типа параметра.
         case TOK_LET:       return "'let'";          // Ключевое слово let | let keyword
         case TOK_INT:       return "'int'";          // Ключевое слово int | int keyword
         case TOK_SHORT:     return "'short'";        // Ключевое слово short | short keyword

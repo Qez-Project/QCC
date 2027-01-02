@@ -7,12 +7,16 @@ CPPFLAGS ?= -Isrc
 BUILD := build
 BIN   := $(BUILD)/qcc
 QEZVM_DIR ?= ../QezVM
+PREFIX ?= /usr/local
+BINDIR ?= $(PREFIX)/bin
+LIBDIR ?= $(PREFIX)/lib
+CPPFLAGS += -I$(QEZVM_DIR)/include
 SRC   := $(wildcard src/*.c src/*/*.c)
 OBJ   := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(SRC))
 DEP   := $(OBJ:.o=.d)
 SANFLAGS := $(CSTD) $(WARN) -O1 -g -fsanitize=address,undefined
 
-.PHONY: all clean test integration-test sanitize
+.PHONY: all clean test integration-test sanitize install
 
 all: $(BIN)
 
@@ -30,8 +34,15 @@ test: $(BIN)
 	@$(MAKE) integration-test
 
 integration-test: $(BIN)
-	@$(MAKE) -C "$(QEZVM_DIR)"
+	@$(MAKE) -C "$(QEZVM_DIR)" test
 	@QEZVM="$(abspath $(QEZVM_DIR))/qezvm" sh ./tests/run_vm_integration.sh
+
+install: $(BIN)
+	@$(MAKE) -C "$(QEZVM_DIR)" all
+	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(LIBDIR)/qora"
+	install -m 755 "$(BIN)" "$(DESTDIR)$(BINDIR)/qcc"
+	install -m 755 "$(QEZVM_DIR)/qezvm" "$(DESTDIR)$(BINDIR)/qezvm"
+	cp -R stdlib/. "$(DESTDIR)$(LIBDIR)/qora/"
 
 sanitize:
 	@$(MAKE) clean

@@ -100,6 +100,13 @@ ASTNode* ast_var_create(const char* name) { // Создаёт узел ссыл�
     return (ASTNode*)node;                    // Возвращаем как ASTNode* | Return as ASTNode*
 } // Завершает создание узла переменной.
 
+ASTNode* ast_import_create(const char* name) { // Создаёт узел директивы импорта.
+    ImportNode* node = xmalloc(sizeof(ImportNode)); // Выделяет структуру узла импорта.
+    node->base.type = NODE_IMPORT; // Помечает узел для распознавания при обходе AST.
+    node->name = xstrdup(name); // Копирует имя модуля, чтобы AST владел строкой.
+    return (ASTNode*)node; // Возвращает специализированный узел через общий интерфейс.
+} // Завершает создание узла импорта.
+
 ASTNode* ast_param_create(const char* name, ValueType type) { // Создаёт узел одного параметра функции.
     ParamNode* node = xmalloc(sizeof(ParamNode)); // Выделяет структуру параметра.
     node->base.type = NODE_PARAM; // Помечает узел для безопасного обхода AST.
@@ -286,6 +293,10 @@ void ast_free(ASTNode* node) { // Освобождает узел AST и все 
         case NODE_PARAM: // Освобождает данные отдельного параметра.
             free(((ParamNode*)node)->name); // Удаляет скопированное имя параметра.
             break; // Завершает обработку параметра.
+
+        case NODE_IMPORT: // Освобождает данные директивы импорта.
+            free(((ImportNode*)node)->name); // Удаляет скопированное имя модуля.
+            break; // Завершает обработку узла импорта.
 
         case NODE_CALL: { // Освобождает вызов и все принадлежащие ему аргументы.
             CallNode* n = (CallNode*)node; // Получает поля узла вызова.

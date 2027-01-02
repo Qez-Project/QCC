@@ -44,7 +44,8 @@ typedef enum { // Тип узла AST | AST node type
     NODE_WHILE,    // Цикл с проверкой условия перед каждой итерацией.
     NODE_BREAK,    // Немедленный выход из текущего цикла.
     NODE_CONTINUE, // Переход к проверке условия текущего цикла.
-    NODE_EXPR_STMT // Выражение, используемое как самостоятельный оператор.
+    NODE_EXPR_STMT, // Выражение, используемое как самостоятельный оператор.
+    NODE_IMPORT // Директива подключения модуля.
 } NodeType; // Типы узлов, различаемые при обходе AST.
 
 typedef enum { // Тип значения, который хранится в объявлении переменной.
@@ -122,6 +123,11 @@ typedef struct { // Узел-переменная | Variable node
     ASTNode base; // Базовый узел | Base node
     char* name;   // Имя переменной | Variable name
 } VarNode; // Полный узел ссылки на переменную.
+
+typedef struct { // Данные директивы import.
+    ASTNode base; // Позволяет хранить импорт в общем AST.
+    char* name; // Имя подключаемого модуля.
+} ImportNode; // Полный узел импорта модуля.
 
 typedef struct { // Узел параметра функции.
     ASTNode base; // Позволяет передавать параметр через общий тип ASTNode.
@@ -232,6 +238,7 @@ ASTNode* ast_return_create(ASTNode* value, ValueType return_type); // Созда
 ASTNode* ast_string_create(const char* value); // Создаёт узел строкового литерала.
 ASTNode* ast_char_create(unsigned char value); // Создаёт узел ASCII-символа.
 ASTNode* ast_var_create(const char* name); // Создаёт ссылку на переменную с копией её имени.
+ASTNode* ast_import_create(const char* name); // Создаёт узел директивы импорта с копией имени модуля.
 ASTNode* ast_param_create(const char* name, ValueType type); // Создаёт параметр функции.
 ASTNode* ast_call_create(const char* name, ASTNode** arguments, ValueType* parameter_types, // Создаёт вызов с копией имени и владением аргументами.
                          int argument_count, ValueType return_type); // Создаёт типизированный вызов.

@@ -71,5 +71,7 @@ void parser_destroy(Parser* parser); // Освобождает память па
 // to stderr, process does not exit.
 // Разобрать весь исходник в блок AST | Parse entire source into AST block
 BlockNode* parser_parse(Parser* parser); // Разбирает исходник в корневой блок AST
+BlockNode* parser_parse_module(Parser* parser); // Разбирает модуль без обязательного main.
+int parser_register_module_functions(Parser* parser, const BlockNode* module); // Регистрирует функции модуля до проверки вызовов.
 
 #endif // Конец include guard | End of include guard

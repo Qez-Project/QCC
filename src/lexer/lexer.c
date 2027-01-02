@@ -164,6 +164,8 @@ static int read_char_value(Lexer* l, int line, unsigned char* value) { // Чит
 } // Завершает чтение символьного литерала
 
 static TokenType keyword_type(const char* text) { // Определяет тип ключевого слова
+    if (strcmp(text, "import") == 0) return TOK_IMPORT; // Распознаёт директиву подключения модуля
+    if (strcmp(text, "fn") == 0) return TOK_FN; // Распознаёт короткое объявление функции.
     if (strcmp(text, "let") == 0)   return TOK_LET; // распознаёт объявление переменной
     if (strcmp(text, "int") == 0)   return TOK_INT; // распознаёт целый тип
     if (strcmp(text, "short") == 0) return TOK_SHORT; // распознаёт короткий целый тип
@@ -227,6 +229,9 @@ Token* lexer_tokenize(Lexer* l, int* out_count) { // Разбирает исхо
         advance(l); // Потребляет символ-разделитель
         
         switch (c) { // Разбирает одиночные символы и составные операторы
+            case ':': // Разбирает разделитель имени и типа параметра.
+                tokens[count++] = make_token(TOK_COLON, ":", line); // Сохраняет двоеточие для сигнатуры fn.
+                break; // Завершает обработку двоеточия.
             case '=': // Разбирает знак равенства
                 if (!is_at_end(l) && peek(l) == '=') { // Проверяет оператор равенства
                     advance(l); // Потребляет второй знак равенства

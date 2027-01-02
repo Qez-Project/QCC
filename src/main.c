@@ -14,11 +14,45 @@
 #include <stdio.h>  // printf, fprintf, fopen, fread | printf, fprintf, fopen, fread
 #include <stdlib.h> // free, atoi | free, atoi
 #include <string.h> // strcmp | strcmp
+#include <unistd.h> // access | access
 
 #include "bytecode/bytecode.h"   // Bytecode, bytecode_dump, bytecode_free | Bytecode, bytecode_dump, bytecode_free
 #include "bytecode/writer.h"     // bytecode_write_file | bytecode_write_file
 #include "common/xalloc.h"       // xmalloc | xmalloc
+#include "module/module.h"       // module_set_source_path | module source context
 #include "qcc.h"                 // qcc_compile, QCC_VERSION | qcc_compile, QCC_VERSION
+
+static char* resolve_executable_path(const char* argv0) { // Находит исполняемый файл даже при запуске его именем из PATH.
+    if (strchr(argv0, '/')) return xstrdup(argv0); // Путь с / уже задаёт расположение executable.
+    const char* path_environment = getenv("PATH"); // Получает каталоги поиска shell.
+    if (!path_environment) return xstrdup(argv0); // Оставляет относительный вариант, если PATH не задан.
+    const char* component = path_environment; // Начинает обход списка каталогов.
+    while (1) { // Проверяет каждый каталог PATH до последнего компонента.
+        const char* separator = strchr(component, ':'); // Находит конец текущего компонента.
+        size_t directory_length = separator ? (size_t)(separator - component) : strlen(component); // Считает размер каталога.
+        const char* directory = directory_length ? component : "."; // Пустой сегмент PATH означает текущий каталог.
+        size_t actual_length = directory_length ? directory_length : 1; // Учитывает точку для пустого сегмента.
+        size_t program_length = strlen(argv0); // Определяет место под имя программы.
+        char* candidate = xmalloc(actual_length + program_length + 2); // Выделяет каталог, разделитель и имя.
+        snprintf(candidate, actual_length + program_length + 2, "%.*s/%s",
+                 (int)actual_length, directory, argv0); // Формирует возможный полный путь.
+        if (access(candidate, X_OK) == 0) return candidate; // Возвращает первый исполняемый файл с таким именем.
+        free(candidate); // Освобождает путь, если файл не найден в этом компоненте.
+        if (!separator) break; // Завершает поиск после последнего элемента PATH.
+        component = separator + 1; // Переходит к следующему каталогу.
+    } // Завершает обход PATH.
+    return xstrdup(argv0); // Сохраняет диагностически полезный исходный argv[0].
+} // Завершает поиск расположения исполняемого файла.
+
+static char* executable_directory(const char* executable_path) { // Выделяет dirname пути к qcc.
+    const char* slash = strrchr(executable_path, '/'); // Находит последний разделитель пути.
+    if (!slash) return xstrdup("."); // Имя без каталога означает текущую директорию.
+    size_t length = slash == executable_path ? 1 : (size_t)(slash - executable_path); // Сохраняет корень как /.
+    char* directory = xmalloc(length + 1); // Выделяет память для dirname и завершающего нуля.
+    memcpy(directory, executable_path, length); // Копирует часть пути до имени программы.
+    directory[length] = '\0'; // Завершает полученную строку.
+    return directory; // Передаёт вызывающему владение dirname.
+} // Завершает выделение каталога qcc.
 
 // ------------------------------------------------------------
 // print_usage — напечатать справку по использованию
@@ -93,6 +127,12 @@ int main(int argc, char** argv) { // Главная функция | Main functi
         return 1; // Код выхода 1 | Exit code 1
     } // Завершаем проверку чтения исходника
 
+    char* resolved_executable = resolve_executable_path(argv[0]); // Делает поиск стандартной библиотеки независимым от cwd.
+    char* executable_dir = executable_directory(resolved_executable); // Находит каталог для bundled stdlib-кандидатов.
+    module_set_stdlib_path(executable_dir); // Передаёт резолверу каталог qcc для поиска рядом с установкой.
+    free(executable_dir); // Setter хранит собственную копию; временный dirname больше не нужен.
+    free(resolved_executable); // Освобождает путь, выделенный для определения каталога.
+    module_set_source_path(path); // Сохраняет поиск пользовательских модулей рядом с исходником.
     Bytecode* bc = qcc_compile(source); // Компилируем | Compile
     free(source); // Освобождаем исходник | Free source
 

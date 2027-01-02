@@ -46,6 +46,26 @@ run_case() {
     echo "ok   qcc-to-qezvm $name"
 }
 
+run_from_tmp() {
+    printf 'import qio;\nint main() { println("привет"); return 0; }\n' >"$TMP/main.q"
+    if ! (cd "$TMP" && "$QCC" "$TMP/main.q" -o "$TMP/qio_from_tmp.qc") \
+        >"$TMP/qio_from_tmp.qcc.stdout" 2>"$TMP/qio_from_tmp.qcc.stderr"; then
+        echo "integration test: QCC could not resolve qio from /tmp-style cwd" >&2
+        cat "$TMP/qio_from_tmp.qcc.stderr" >&2
+        return 1
+    fi
+    if ! "$QEZVM" "$TMP/qio_from_tmp.qc" >"$TMP/qio_from_tmp.stdout" 2>"$TMP/qio_from_tmp.stderr"; then
+        echo "integration test: QezVM failed for qio compiled outside the repository" >&2
+        cat "$TMP/qio_from_tmp.stderr" >&2
+        return 1
+    fi
+    if ! diff -u "$ROOT/tests/expected_vm/import_qio.stdout" "$TMP/qio_from_tmp.stdout"; then
+        echo "integration test: qio output differs when QCC runs outside the repository" >&2
+        return 1
+    fi
+    echo "ok   qcc-to-qezvm import_qio_from_tmp"
+}
+
 run_case while "$ROOT/tests/cases/while.q" "$ROOT/tests/expected_vm/while.stdout" 0 &&
     run_case break_continue "$ROOT/tests/cases/break_continue.q" "$ROOT/tests/expected_vm/break_continue.stdout" 0 &&
     # Confirms that a computed return value becomes main's process exit status.
@@ -61,4 +81,8 @@ run_case while "$ROOT/tests/cases/while.q" "$ROOT/tests/expected_vm/while.stdout
     run_case functions_add "$ROOT/tests/cases/functions_add.q" "$ROOT/tests/expected_vm/functions_add.stdout" 0 &&
     run_case functions_void "$ROOT/tests/cases/functions_void.q" "$ROOT/tests/expected_vm/functions_void.stdout" 0 &&
     run_case functions_recursion "$ROOT/tests/cases/functions_recursion.q" "$ROOT/tests/expected_vm/functions_recursion.stdout" 0 &&
-    run_case functions_frame_isolation "$ROOT/tests/cases/functions_frame_isolation.q" "$ROOT/tests/expected_vm/functions_frame_isolation.stdout" 0
+    run_case functions_frame_isolation "$ROOT/tests/cases/functions_frame_isolation.q" "$ROOT/tests/expected_vm/functions_frame_isolation.stdout" 0 &&
+    run_case import_add "$ROOT/tests/cases/import_add.q" "$ROOT/tests/expected_vm/import_add.stdout" 0 &&
+    run_case import_qio "$ROOT/tests/cases/import_qio.q" "$ROOT/tests/expected_vm/import_qio.stdout" 0 &&
+    run_case import_qio_print "$ROOT/tests/cases/import_qio_print.q" "$ROOT/tests/expected_vm/import_qio_print.stdout" 0 &&
+    run_from_tmp
