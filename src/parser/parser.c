@@ -382,6 +382,7 @@ static int begin_variable_declaration(Parser* p, Token name, ValueType type) { /
     symbol->type = type; // Сохраняет объявленный или выводимый тип.
     symbol->scope_depth = p->scope_depth; // Запоминает область объявления.
     symbol->initialized = 0; // Инициализатор ещё не разобран.
+    symbol->is_array = 0; // По умолчанию символ обозначает скалярную переменную.
     return p->symbol_count++; // Возвращает индекс для завершения объявления.
 } // Завершает регистрацию объявления.
 
@@ -390,6 +391,10 @@ static int is_numeric_type(ValueType type) { // Проверяет типы, к�
            type == TYPE_LONG || type == TYPE_BOOL || type == TYPE_DOUBLE ||
            type == TYPE_CHAR;
 } // Завершает проверку числового типа.
+
+static int is_integral_type(ValueType type) { // Проверяет типы, допустимые в качестве индекса массива.
+    return type == TYPE_INT || type == TYPE_SHORT || type == TYPE_LONG || type == TYPE_CHAR;
+} // Завершает проверку целочисленного типа.
 
 static ValueType promote_numeric_types(ValueType left, ValueType right) { // Выбирает тип результата арифметики VM.
     if (!is_numeric_type(left) || !is_numeric_type(right)) return TYPE_UNKNOWN; // Отклоняет нечисловые операнды.
@@ -411,6 +416,7 @@ static ValueType expression_type(const Parser* p, const ASTNode* expression) { /
         case NODE_STRING: return TYPE_STRING;
         case NODE_CHAR: return TYPE_CHAR;
         case NODE_VAR: return lookup_storage_type(p, ((const VarNode*)expression)->name);
+        case NODE_ARRAY_INDEX: return TYPE_INT;
         case NODE_CALL: return ((const CallNode*)expression)->return_type; // Использует объявленный тип результата вызванной функции.
         case NODE_BINARY_OP: {
             const BinaryOpNode* binary = (const BinaryOpNode*)expression;
@@ -490,6 +496,42 @@ static ASTNode* parse_variable_declaration(Parser* p, ValueType declared_type) {
 
     return finish_variable_declaration(p, name, symbol_index, declared_type, value); // Проверяет тип и помечает переменную инициализированной.
 } // Завершает разбор объявления.
+
+static ASTNode* parse_array_declaration(Parser* p, ValueType element_type) { // Разбирает объявление массива с постоянным размером.
+    Token name; // Сохраняет имя массива для символов и диагностики.
+    if (!expect(p, TOK_IDENT, &name)) return NULL; // Требует идентификатор после типа.
+    if (element_type != TYPE_INT) { // Пока поддерживаются только int-массивы.
+        parser_error(p, name.line, "only int arrays are supported"); // Не допускает неверную интерпретацию элементов.
+        return NULL; // Останавливает разбор неподдерживаемого типа.
+    } // Завершает проверку типа массива.
+    int symbol_index = begin_variable_declaration(p, name, element_type); // Регистрирует массив в текущей области видимости.
+    if (symbol_index < 0) return NULL; // Прерывает разбор при дублирующемся имени.
+    if (!expect(p, TOK_LBRACKET, NULL)) return NULL; // Требует открывающую квадратную скобку.
+
+    Token size_token; // Сохраняет числовой литерал размера.
+    if (!expect(p, TOK_NUMBER, &size_token)) return NULL; // Размер массива пока задаётся целым литералом.
+    char* end = NULL; // Проверяет полное преобразование размера.
+    errno = 0; // Сбрасывает состояние ошибки преобразования.
+    long size = strtol(size_token.value, &end, 10); // Разбирает размер как целое число.
+    if (errno == ERANGE || !end || *end != '\0' || size <= 0 || size > INT_MAX) { // Проверяет формат и диапазон.
+        parser_error(p, size_token.line, "array size must be a positive integer"); // Сообщает о недопустимом размере.
+        return NULL; // Не создаёт массив нулевого или непредставимого размера.
+    } // Завершает проверку размера.
+    if (!expect(p, TOK_RBRACKET, NULL) || !expect(p, TOK_SEMICOLON, NULL)) return NULL; // Требует закрывающую скобку и точку с запятой.
+
+    ParserSymbol* symbol = &p->symbols[symbol_index]; // Получает зарегистрированный символ.
+    symbol->is_array = 1; // Отмечает идентификатор как массив.
+    symbol->initialized = 1; // Объявление создаёт массив до первого доступа к элементам.
+    return ast_array_decl_create(symbol->storage_name, element_type, (int)size); // Сохраняет VM-имя и размер в AST.
+} // Завершает разбор массива.
+
+static ASTNode* parse_typed_declaration(Parser* p, ValueType type) { // Различает скалярное и массивное типизированное объявление.
+    if (check(p, TOK_IDENT) && p->pos + 1 < p->count &&
+        p->toks[p->pos + 1].type == TOK_LBRACKET) {
+        return parse_array_declaration(p, type); // Передаёт объявление с квадратной скобкой парсеру массива.
+    }
+    return parse_variable_declaration(p, type); // Сохраняет прежний путь для скалярных переменных.
+} // Завершает выбор формы типизированного объявления.
 
 static ASTNode* parse_binary_right(Parser* p, ASTNode* left, ASTNode* (*operand)(Parser*)) { // Собирает бинарную операцию
     Token operator = advance(p); // Сохраняет оператор для проверки типов и диагностики.
@@ -740,6 +782,28 @@ static ASTNode* parse_primary(Parser* p) { // Разбирает атомарн�
             snprintf(message, sizeof(message), "use of undeclared variable '%s'", name.value); // Указывает неизвестное имя.
             parser_error(p, name.line, message); // Сообщает об ошибке пользователю.
             return NULL; // Не создаёт ссылку на неизвестную переменную.
+        }
+        if (match(p, TOK_LBRACKET)) { // Разбирает индексное чтение после имени массива.
+            if (!symbol->is_array) { // Не разрешает индексировать скалярную переменную.
+                parser_error(p, name.line, "cannot index a non-array variable"); // Указывает на неверный тип цели.
+                return NULL; // Прерывает разбор индексного доступа.
+            }
+            ASTNode* index = parse_expression(p); // Разбирает индекс как обычное выражение.
+            if (!index) return NULL; // Передаёт ошибку выражения.
+            if (!expect(p, TOK_RBRACKET, NULL)) { // Требует закрывающую квадратную скобку.
+                ast_free(index); // Освобождает индекс, если доступ синтаксически не завершён.
+                return NULL; // Прерывает разбор индексного доступа.
+            }
+            if (!is_integral_type(expression_type(p, index))) { // Индекс должен быть целочисленным.
+                parser_error(p, name.line, "array index must be an integer"); // Объясняет требование типа.
+                ast_free(index); // Освобождает неподходящее выражение.
+                return NULL; // Не создаёт доступ с некорректным индексом.
+            }
+            return ast_array_index_create(symbol->storage_name, index); // Создаёт чтение элемента по VM-имени.
+        }
+        if (symbol->is_array) { // Запрещает использовать сам хэндл массива как скалярное значение.
+            parser_error(p, name.line, "array access requires an index"); // Требует указать элемент массива.
+            return NULL; // Не создаёт скалярную ссылку на массив.
         }
         if (!symbol->initialized) { // Запрещает чтение до завершения инициализатора.
             char message[128]; // Резервирует текст диагностики.
@@ -1061,21 +1125,21 @@ static ASTNode* parse_statement(Parser* p) { // Разбирает один оп
 
     if (match(p, TOK_LET)) return parse_variable_declaration(p, TYPE_UNKNOWN); // Выводит тип по инициализатору.
 
-    if (match(p, TOK_INT)) return parse_variable_declaration(p, TYPE_INT); // Проверяет объявление типа int.
+    if (match(p, TOK_INT)) return parse_typed_declaration(p, TYPE_INT); // Проверяет объявление int-переменной или массива.
 
-    if (match(p, TOK_SHORT)) return parse_variable_declaration(p, TYPE_SHORT); // Проверяет объявление типа short.
+    if (match(p, TOK_SHORT)) return parse_typed_declaration(p, TYPE_SHORT); // Проверяет объявление типа short.
 
-    if (match(p, TOK_FLOAT)) return parse_variable_declaration(p, TYPE_FLOAT); // Проверяет объявление типа float.
+    if (match(p, TOK_FLOAT)) return parse_typed_declaration(p, TYPE_FLOAT); // Проверяет объявление типа float.
 
-    if (match(p, TOK_LONG)) return parse_variable_declaration(p, TYPE_LONG); // Проверяет объявление типа long.
+    if (match(p, TOK_LONG)) return parse_typed_declaration(p, TYPE_LONG); // Проверяет объявление типа long.
 
-    if (match(p, TOK_BOOL)) return parse_variable_declaration(p, TYPE_BOOL); // Проверяет объявление типа bool.
+    if (match(p, TOK_BOOL)) return parse_typed_declaration(p, TYPE_BOOL); // Проверяет объявление типа bool.
 
-    if (match(p, TOK_DOUBLE)) return parse_variable_declaration(p, TYPE_DOUBLE); // Проверяет объявление типа double.
+    if (match(p, TOK_DOUBLE)) return parse_typed_declaration(p, TYPE_DOUBLE); // Проверяет объявление типа double.
 
-    if (match(p, TOK_STRING_TYPE)) return parse_variable_declaration(p, TYPE_STRING); // Проверяет объявление типа string.
+    if (match(p, TOK_STRING_TYPE)) return parse_typed_declaration(p, TYPE_STRING); // Проверяет объявление типа string.
 
-    if (match(p, TOK_CHAR_TYPE)) return parse_variable_declaration(p, TYPE_CHAR); // Проверяет объявление типа char.
+    if (match(p, TOK_CHAR_TYPE)) return parse_typed_declaration(p, TYPE_CHAR); // Проверяет объявление типа char.
 
     if ((check(p, TOK_PRINT) || check(p, TOK_PRINTLN)) && // Сохраняет встроенный оператор вывода.
         !find_function(p, peek(p).value)) { // Передаёт имена импортированным функциям, когда они объявлены.
@@ -1105,6 +1169,55 @@ static ASTNode* parse_statement(Parser* p) { // Разбирает один оп
         } // Завершает проверку аргумента печати.
         return newline ? ast_println_create(value) : ast_print_create(value); // Создаёт узел нужного вывода
     } // Завершает текущую конструкцию или блок
+
+    if (check(p, TOK_IDENT) && p->pos + 1 < p->count &&
+        p->toks[p->pos + 1].type == TOK_LBRACKET) { // Обрабатывает присваивание элементу массива.
+        Token name = advance(p); // Сохраняет имя целевого массива.
+        ParserSymbol* symbol = find_symbol(p, name.value); // Проверяет объявление массива.
+        if (!symbol) { // Не допускает запись в неизвестное имя.
+            char message[128]; // Резервирует диагностический буфер.
+            snprintf(message, sizeof(message), "assignment to undeclared array '%s'", name.value); // Указывает неизвестное имя.
+            parser_error(p, name.line, message); // Сообщает о проблеме.
+            return NULL; // Не создаёт некорректное присваивание.
+        }
+        if (!symbol->is_array) { // Отклоняет индексирование скалярной цели.
+            parser_error(p, name.line, "cannot index a non-array variable"); // Объясняет неверный объект записи.
+            return NULL; // Не продолжает разбор lvalue.
+        }
+        advance(p); // Потребляет открывающую квадратную скобку.
+        ASTNode* index = parse_expression(p); // Разбирает индекс.
+        if (!index) return NULL; // Прерывает разбор при ошибке индекса.
+        if (!expect(p, TOK_RBRACKET, NULL) || !expect(p, TOK_ASSIGN, NULL)) { // Требует закрывающую скобку и простое присваивание.
+            ast_free(index); // Освобождает индекс незавершённого присваивания.
+            return NULL; // Передаёт синтаксическую ошибку.
+        }
+        if (!is_integral_type(expression_type(p, index))) { // Проверяет тип индексного выражения.
+            parser_error(p, name.line, "array index must be an integer"); // Сообщает о неверном типе.
+            ast_free(index); // Освобождает недопустимый индекс.
+            return NULL; // Останавливает разбор.
+        }
+        ASTNode* value = parse_expression(p); // Разбирает присваиваемое значение.
+        if (!value) { // Освобождает уже разобранный индекс при ошибке правой части.
+            ast_free(index);
+            return NULL;
+        }
+        if (!expect(p, TOK_SEMICOLON, NULL)) { // Завершает оператор точки с запятой.
+            ast_free(index); // Освобождает индекс.
+            ast_free(value); // Освобождает правую часть.
+            return NULL; // Передаёт синтаксическую ошибку.
+        }
+        ValueType value_type = expression_type(p, value); // Получает тип правой части.
+        if (!can_initialize(symbol->type, value_type)) { // Проверяет совместимость с элементом массива.
+            char message[160]; // Резервирует сообщение типовой ошибки.
+            snprintf(message, sizeof(message), "cannot assign %s to %s array '%s'", // Формирует диагностику.
+                     value_type_name(value_type), value_type_name(symbol->type), name.value); // Подставляет типы и имя.
+            parser_error(p, name.line, message); // Сообщает о несовместимом значении.
+            ast_free(index); // Освобождает индекс.
+            ast_free(value); // Освобождает правую часть.
+            return NULL; // Не создаёт типонебезопасный узел.
+        }
+        return ast_array_assign_create(symbol->storage_name, symbol->type, index, value); // Создаёт индексное присваивание.
+    }
 
     if (check(p, TOK_IDENT) && p->pos + 1 < p->count && // Проверяет имя перед присваиванием
         is_assignment_operator(p->toks[p->pos + 1].type)) { // Проверяет допустимый оператор присваивания

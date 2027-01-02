@@ -315,6 +315,8 @@ Token* lexer_tokenize(Lexer* l, int* out_count) { // Разбирает исхо
                 break; // Завершает ветку деления
             case '(': tokens[count++] = make_token(TOK_LPAREN, "(", line); break; // Создаёт левую скобку
             case ')': tokens[count++] = make_token(TOK_RPAREN, ")", line); break; // Создаёт правую скобку
+            case '[': tokens[count++] = make_token(TOK_LBRACKET, "[", line); break; // Создаёт левую квадратную скобку
+            case ']': tokens[count++] = make_token(TOK_RBRACKET, "]", line); break; // Создаёт правую квадратную скобку
             case '{': tokens[count++] = make_token(TOK_LBRACE, "{", line); break; // Создаёт левую фигурную скобку
             case '}': tokens[count++] = make_token(TOK_RBRACE, "}", line); break; // Создаёт правую фигурную скобку
             case ';': tokens[count++] = make_token(TOK_SEMICOLON, ";", line); break; // Создаёт точку с запятой

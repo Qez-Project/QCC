@@ -161,6 +161,33 @@ static int gen_node(Bytecode* bc, const ASTNode* node, LoopContext* loop) { // �
             bytecode_add(bc, OP_LOAD, n->name); // Добавляем инструкцию LOAD | Add LOAD instruction
             return 0; // Успех | Success
         } // Завершаем ветку обработки вывода строки
+
+        case NODE_ARRAY_DECL: { // Выделяет память для массива и сохраняет его хэндл в переменной.
+            const ArrayDeclNode* n = (const ArrayDeclNode*)node; // Получает имя и размер массива.
+            char size[32]; // Подготавливает операнд фиксированного размера.
+            snprintf(size, sizeof(size), "%d", n->size); // Кодирует размер для нового opcode.
+            bytecode_add(bc, OP_NEW_ARRAY, size); // Создаёт массив со значениями int по умолчанию.
+            bytecode_add(bc, OP_STORE, n->name); // Сохраняет хэндл массива в таблице переменных VM.
+            return 0; // Сообщает об успешной генерации.
+        } // Завершает генерацию объявления массива.
+
+        case NODE_ARRAY_INDEX: { // Загружает элемент массива как значение выражения.
+            const ArrayIndexNode* n = (const ArrayIndexNode*)node; // Получает имя массива и выражение индекса.
+            bytecode_add(bc, OP_LOAD, n->name); // Помещает хэндл массива первым операндом.
+            if (gen_node(bc, n->index, loop) != 0) return -1; // Вычисляет индекс вторым операндом.
+            bytecode_add(bc, OP_LOAD_INDEX, ""); // Заменяет хэндл и индекс значением элемента.
+            return 0; // Сообщает об успешной генерации.
+        } // Завершает генерацию чтения массива.
+
+        case NODE_ARRAY_ASSIGN: { // Вычисляет адрес элемента и записываемое значение.
+            const ArrayAssignNode* n = (const ArrayAssignNode*)node; // Получает массив, индекс и значение.
+            bytecode_add(bc, OP_LOAD, n->name); // Помещает хэндл массива первым.
+            if (gen_node(bc, n->index, loop) != 0) return -1; // Вычисляет индекс вторым.
+            if (gen_node(bc, n->value, loop) != 0) return -1; // Вычисляет присваиваемое значение последним.
+            emit_conversion(bc, n->type); // Приводит значение к типу элемента массива.
+            bytecode_add(bc, OP_STORE_INDEX, ""); // Записывает элемент, потребляя три операнда.
+            return 0; // Сообщает об успешной генерации.
+        } // Завершает генерацию индексного присваивания.
         
         // ----- Узел-объявление переменной (let) -----
         case NODE_LET: { // Let | Let

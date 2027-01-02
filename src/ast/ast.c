@@ -251,6 +251,33 @@ ASTNode* ast_expr_stmt_create(ASTNode* expression) { // Создаёт узел 
     return (ASTNode*)node; // Возвращает специализированный узел как общий ASTNode.
 } // Завершает создание узла expression statement.
 
+ASTNode* ast_array_decl_create(const char* name, ValueType type, int size) { // Создаёт объявление массива.
+    ArrayDeclNode* node = xmalloc(sizeof(ArrayDeclNode)); // Выделяет память под поля объявления.
+    node->base.type = NODE_ARRAY_DECL; // Помечает узел как объявление массива.
+    node->name = xstrdup(name); // Копирует VM-имя массива.
+    node->type = type; // Сохраняет тип его элементов.
+    node->size = size; // Сохраняет фиксированный размер.
+    return (ASTNode*)node; // Возвращает специализированный узел AST.
+} // Завершает создание объявления массива.
+
+ASTNode* ast_array_index_create(const char* name, ASTNode* index) { // Создаёт чтение элемента массива.
+    ArrayIndexNode* node = xmalloc(sizeof(ArrayIndexNode)); // Выделяет память под индексный доступ.
+    node->base.type = NODE_ARRAY_INDEX; // Помечает узел как выражение чтения.
+    node->name = xstrdup(name); // Копирует VM-имя массива.
+    node->index = index; // Передаёт узлу владение выражением индекса.
+    return (ASTNode*)node; // Возвращает индексное выражение.
+} // Завершает создание чтения элемента массива.
+
+ASTNode* ast_array_assign_create(const char* name, ValueType type, ASTNode* index, ASTNode* value) { // Создаёт запись элемента массива.
+    ArrayAssignNode* node = xmalloc(sizeof(ArrayAssignNode)); // Выделяет память для целевого элемента и значения.
+    node->base.type = NODE_ARRAY_ASSIGN; // Помечает узел как присваивание элементу.
+    node->name = xstrdup(name); // Копирует VM-имя массива.
+    node->type = type; // Сохраняет тип целевого элемента.
+    node->index = index; // Передаёт узлу владение выражением индекса.
+    node->value = value; // Передаёт узлу владение правой частью.
+    return (ASTNode*)node; // Возвращает узел через общий тип.
+} // Завершает создание присваивания элементу массива.
+
 // ------------------------------------------------------------
 // ast_block_create — создать пустой блок операторов
 // Выход: указатель на созданный BlockNode
@@ -329,6 +356,25 @@ void ast_free(ASTNode* node) { // Освобождает узел AST и все 
         case NODE_VAR: // Обрабатывает ссылку на переменную.
             free(((VarNode*)node)->name); // Освобождает скопированное имя переменной.
             break; // Завершает обработку узла переменной.
+
+        case NODE_ARRAY_DECL: // Освобождает имя объявленного массива.
+            free(((ArrayDeclNode*)node)->name); // Удаляет копию VM-имени массива.
+            break; // Завершает обработку объявления массива.
+
+        case NODE_ARRAY_INDEX: { // Освобождает индексное чтение.
+            ArrayIndexNode* n = (ArrayIndexNode*)node; // Получает имя и индекс.
+            free(n->name); // Освобождает копию VM-имени.
+            ast_free(n->index); // Освобождает выражение индекса.
+            break; // Завершает обработку индексного чтения.
+        }
+
+        case NODE_ARRAY_ASSIGN: { // Освобождает индексное присваивание.
+            ArrayAssignNode* n = (ArrayAssignNode*)node; // Получает имя, индекс и значение.
+            free(n->name); // Освобождает копию VM-имени.
+            ast_free(n->index); // Освобождает выражение индекса.
+            ast_free(n->value); // Освобождает правую часть.
+            break; // Завершает обработку индексного присваивания.
+        }
         
         case NODE_BINARY_OP: { // Обрабатывает бинарное выражение с двумя дочерними узлами.
             BinaryOpNode* n = (BinaryOpNode*)node; // Приводит общий указатель к структуре бинарной операции.

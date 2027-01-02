@@ -46,7 +46,10 @@ typedef enum { // Тип узла AST | AST node type
     NODE_CONTINUE, // Переход к проверке условия текущего цикла.
     NODE_EXPR_STMT, // Выражение, используемое как самостоятельный оператор.
     NODE_IMPORT, // Директива подключения модуля.
-    NODE_FOR // Цикл с инициализатором, условием, шагом и телом.
+    NODE_FOR, // Цикл с инициализатором, условием, шагом и телом.
+    NODE_ARRAY_DECL, // Объявление массива.
+    NODE_ARRAY_INDEX, // Чтение элемента массива.
+    NODE_ARRAY_ASSIGN // Запись элемента массива.
 } NodeType; // Типы узлов, различаемые при обходе AST.
 
 typedef enum { // Тип значения, который хранится в объявлении переменной.
@@ -225,6 +228,27 @@ typedef struct { // Данные самостоятельного выражен
     ASTNode* expression; // Выражение, результат которого нужно удалить со стека.
 } ExprStmtNode; // Полный узел expression statement.
 
+typedef struct { // Данные объявления массива.
+    ASTNode base; // Позволяет использовать ArrayDeclNode как общий ASTNode.
+    char* name; // VM-имя, связанное с массивом.
+    ValueType type; // Тип элементов массива.
+    int size; // Число элементов.
+} ArrayDeclNode; // Полный узел объявления массива.
+
+typedef struct { // Данные индексного доступа.
+    ASTNode base; // Позволяет использовать ArrayIndexNode как выражение.
+    char* name; // VM-имя массива.
+    ASTNode* index; // Выражение индекса.
+} ArrayIndexNode; // Полный узел чтения массива.
+
+typedef struct { // Данные присваивания элементу массива.
+    ASTNode base; // Позволяет использовать ArrayAssignNode как оператор.
+    char* name; // VM-имя массива.
+    ValueType type; // Тип элементов массива для преобразования значения.
+    ASTNode* index; // Выражение индекса.
+    ASTNode* value; // Присваиваемое выражение.
+} ArrayAssignNode; // Полный узел записи массива.
+
 // ------------------------------------------------------------
 // BlockNode — узел блока (несколько операторов подряд)
 // ------------------------------------------------------------
@@ -265,6 +289,9 @@ ASTNode* ast_for_create(ASTNode* initializer, ASTNode* condition, ASTNode* incre
 ASTNode* ast_break_create(void); // Создаёт узел выхода из цикла.
 ASTNode* ast_continue_create(void); // Создаёт узел перехода к следующей итерации.
 ASTNode* ast_expr_stmt_create(ASTNode* expression); // Создаёт узел самостоятельного выражения-оператора.
+ASTNode* ast_array_decl_create(const char* name, ValueType type, int size); // Создаёт узел объявления массива.
+ASTNode* ast_array_index_create(const char* name, ASTNode* index); // Создаёт узел чтения элемента массива.
+ASTNode* ast_array_assign_create(const char* name, ValueType type, ASTNode* index, ASTNode* value); // Создаёт запись элемента массива.
 BlockNode* ast_block_create(void); // Создаёт пустой блок операторов.
 void ast_block_add(BlockNode* block, ASTNode* stmt); // Добавляет оператор в блок, передавая ему владение узлом.
 

@@ -66,6 +66,34 @@ run_from_tmp() {
     echo "ok   qcc-to-qezvm import_qio_from_tmp"
 }
 
+run_array_bounds_case() {
+    name=$1
+    source=$2
+
+    if ! "$QCC" "$source" -o "$TMP/$name.qc" \
+        >"$TMP/$name.qcc.stdout" 2>"$TMP/$name.qcc.stderr"; then
+        echo "integration test: QCC failed to compile $name.q" >&2
+        cat "$TMP/$name.qcc.stderr" >&2
+        return 1
+    fi
+
+    "$QEZVM" -v "$TMP/$name.qc" \
+        >"$TMP/$name.vm.stdout" 2>"$TMP/$name.vm.stderr"
+    actual_status=$?
+    if [ "$actual_status" -eq 0 ] ||
+        ! grep -q "Array index out of bounds" "$TMP/$name.vm.stdout"; then
+        echo "integration test: QezVM did not reject an out-of-bounds array access" >&2
+        cat "$TMP/$name.vm.stdout" "$TMP/$name.vm.stderr" >&2
+        return 1
+    fi
+    echo "ok   qcc-to-qezvm $name"
+}
+
+run_array_bounds() {
+    run_array_bounds_case arrays_bounds "$ROOT/tests/cases/arrays_bounds.q" &&
+        run_array_bounds_case arrays_store_bounds "$ROOT/tests/cases/arrays_store_bounds.q"
+}
+
 run_case while "$ROOT/tests/cases/while.q" "$ROOT/tests/expected_vm/while.stdout" 0 &&
     run_case for "$ROOT/tests/cases/for.q" "$ROOT/tests/expected_vm/for.stdout" 0 &&
     run_case break_continue "$ROOT/tests/cases/break_continue.q" "$ROOT/tests/expected_vm/break_continue.stdout" 0 &&
@@ -86,4 +114,8 @@ run_case while "$ROOT/tests/cases/while.q" "$ROOT/tests/expected_vm/while.stdout
     run_case import_add "$ROOT/tests/cases/import_add.q" "$ROOT/tests/expected_vm/import_add.stdout" 0 &&
     run_case import_qio "$ROOT/tests/cases/import_qio.q" "$ROOT/tests/expected_vm/import_qio.stdout" 0 &&
     run_case import_qio_print "$ROOT/tests/cases/import_qio_print.q" "$ROOT/tests/expected_vm/import_qio_print.stdout" 0 &&
+    run_case arrays "$ROOT/tests/cases/arrays.q" "$ROOT/tests/expected_vm/arrays.stdout" 0 &&
+    run_case arrays_loop "$ROOT/tests/cases/arrays_loop.q" "$ROOT/tests/expected_vm/arrays_loop.stdout" 0 &&
+    run_case arrays_repeated_scope "$ROOT/tests/cases/arrays_repeated_scope.q" "$ROOT/tests/expected_vm/arrays_repeated_scope.stdout" 0 &&
+    run_array_bounds &&
     run_from_tmp

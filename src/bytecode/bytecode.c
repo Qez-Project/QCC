@@ -133,6 +133,9 @@ static const char* opcode_name(OpCode op) { // Функция получения
         case OP_CALL: return "CALL"; // Вызвать функцию
         case OP_ENTER: return "ENTER"; // Начать стековый кадр
         case OP_LEAVE: return "LEAVE"; // Завершить область локальных значений
+        case OP_NEW_ARRAY: return "NEW_ARRAY"; // Создать массив.
+        case OP_LOAD_INDEX: return "LOAD_INDEX"; // Загрузить элемент массива.
+        case OP_STORE_INDEX: return "STORE_INDEX"; // Сохранить элемент массива.
         case OP_JUMP: return "JUMP"; // Выполнить переход
         case OP_JUMP_IF_FALSE: return "JUMP_IF_FALSE"; // Перейти при ложном значении
         case OP_PUSH_STRING: return "PUSH_STRING"; // Поместить строку на стек

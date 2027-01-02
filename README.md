@@ -38,13 +38,13 @@ To save bytecode to a file, specify a name after `-o`. QCC automatically adds th
 
 `make test` runs compiler tests and integration scenarios: QCC saves `.qc`, QezVM executes it, and the tests compare stdout and the exit code. It covers `while`/`for` loops, `break`/`continue`, computed `return`, `add` functions, `void` calls, recursion, and preservation of the caller's variables.
 
-Functions are defined by return type, name, and typed parameters, e.g. `int add(int a, int b)`. Signatures are collected for the whole source file, so a function can be defined after its call site. Only definitions in a single `.q` file are supported so far; prototypes and `import` are not available yet. The entry point is `int main()` with no parameters; its `return` sets the process exit code. By default QezVM is expected in the neighboring `../QezVM` directory; for a different path, set `QEZVM_DIR`.
+Functions are defined by return type, name, and typed parameters, e.g. `int add(int a, int b)`. Signatures are collected for the whole source file, so a function can be defined after its call site. `import module;` is supported for library modules; the bundled standard library currently provides the basic `qio` module with `print(string)` and `println(string)`. User modules can also be imported, but function prototypes are not supported yet. The entry point is `int main()` with no parameters; its `return` sets the process exit code. By default QezVM is expected in the neighboring `../QezVM` directory; for a different path, set `QEZVM_DIR`.
 
 ## 📝 Qora Code Example
 
 `print(...)` outputs a value without a trailing newline; `println(...)` adds a newline after the output.
 A variable can be changed by assignment, e.g. `x = 20;`.
-Supported features include `if`/`else if`/`else` conditions, `while` and `for` loops, comparisons `==`, `!=`, `<`, `<=`, `>`, `>=`, and logical `&&`, `||`, `!`. The `for` header accepts an optional declaration or expression initializer, optional condition, and optional assignment/expression step, e.g. `for (int i = 0; i < 10; i += 1)`. Logical `&&` and `||` use short-circuit evaluation; unary minus produces negative numbers. Inside loops, `break;` and `continue;` are available. Compound assignments `+=`, `-=`, `*=`, `/=` are also supported.
+Supported features include fixed-size `int` arrays (`int values[10];`) with indexed reads and writes (`values[i] = 5;`); runtime access checks array bounds. Also supported are `if`/`else if`/`else` conditions, `while` and `for` loops, comparisons `==`, `!=`, `<`, `<=`, `>`, `>=`, and logical `&&`, `||`, `!`. The `for` header accepts an optional declaration or expression initializer, optional condition, and optional assignment/expression step, e.g. `for (int i = 0; i < 10; i += 1)`. Logical `&&` and `||` use short-circuit evaluation; unary minus produces negative numbers. Inside loops, `break;` and `continue;` are available. Compound assignments `+=`, `-=`, `*=`, `/=` are also supported.
 Standalone expressions such as `42;` are allowed as statements; their result is discarded.
 Single-line comments start with `//` and run to the end of the line.
 
@@ -101,13 +101,13 @@ println("Say Hello Qora!");
 
 `make test` запускает тесты компилятора и интеграционные сценарии: QCC сохраняет `.qc`, QezVM исполняет его, а тесты сравнивают stdout и код завершения. Проверяются циклы, `break`/`continue`, вычисляемый `return`, функции `add`, `void`-вызовы, рекурсия и сохранность переменных вызывающей функции.
 
-Функции задаются типом результата, именем и типизированными параметрами, например `int add(int a, int b)`. Сигнатуры собираются для всего исходного файла, поэтому функцию можно определить после места вызова. Пока поддерживаются определения только в одном `.q` файле; прототипов и `import` ещё нет. Точка входа — `int main()` без параметров; её `return` задаёт код завершения процесса. По умолчанию QezVM ожидается в соседнем каталоге `../QezVM`; для другого пути укажи `QEZVM_DIR`.
+Функции задаются типом результата, именем и типизированными параметрами, например `int add(int a, int b)`. Сигнатуры собираются для всего исходного файла, поэтому функцию можно определить после места вызова. Поддерживается `import module;`: в стандартной библиотеке пока есть только базовый модуль `qio` с функциями `print(string)` и `println(string)`. Также можно подключать пользовательские модули; прототипы функций пока не поддерживаются. Точка входа — `int main()` без параметров; её `return` задаёт код завершения процесса. По умолчанию QezVM ожидается в соседнем каталоге `../QezVM`; для другого пути укажи `QEZVM_DIR`.
 
 ## 📝 Пример кода на Qora
 
 `print(...)` выводит значение без переноса строки; `println(...)` переносит строку после вывода.
 Переменную можно изменить присваиванием, например `x = 20;`.
-Поддерживаются условия `if`/`else if`/`else`, циклы `while` и `for`, сравнения `==`, `!=`, `<`, `<=`, `>` и `>=`, а также логические `&&`, `||` и `!`. В заголовке `for` можно указать необязательные инициализатор (объявление или выражение), условие и шаг (присваивание или выражение), например `for (int i = 0; i < 10; i += 1)`. Логические `&&` и `||` вычисляются с коротким замыканием; унарный минус задаёт отрицательные числа. Внутри цикла доступны `break;` и `continue;`. Также поддерживаются составные присваивания `+=`, `-=`, `*=` и `/=`.
+Поддерживаются массивы фиксированного размера типа `int` (`int values[10];`) с чтением и записью по индексу (`values[i] = 5;`); выход за границы проверяется во время выполнения. Также поддерживаются условия `if`/`else if`/`else`, циклы `while` и `for`, сравнения `==`, `!=`, `<`, `<=`, `>` и `>=`, а также логические `&&`, `||` и `!`. В заголовке `for` можно указать необязательные инициализатор (объявление или выражение), условие и шаг (присваивание или выражение), например `for (int i = 0; i < 10; i += 1)`. Логические `&&` и `||` вычисляются с коротким замыканием; унарный минус задаёт отрицательные числа. Внутри цикла доступны `break;` и `continue;`. Также поддерживаются составные присваивания `+=`, `-=`, `*=` и `/=`.
 Самостоятельные выражения, например `42;`, допустимы как операторы; их результат отбрасывается.
 Однострочные комментарии начинаются с `//` и продолжаются до конца строки.
 

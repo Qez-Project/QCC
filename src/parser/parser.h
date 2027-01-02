@@ -23,6 +23,7 @@ typedef struct {
     ValueType type;
     int scope_depth;
     int initialized;
+    int is_array;
 } ParserSymbol;
 
 typedef struct { // Описывает сигнатуру функции, доступную семантическому анализу.

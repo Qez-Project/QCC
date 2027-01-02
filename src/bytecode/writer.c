@@ -38,6 +38,7 @@ static uint64_t instruction_size(const Instruction* ins) { // Вычисляет
         case OP_EXIT: // Код инструкции завершения
         case OP_JUMP: // Код безусловного перехода
         case OP_JUMP_IF_FALSE: // Код условного перехода
+        case OP_NEW_ARRAY: // Код создания массива с размером.
             return 5; // Опкод и 32-битный аргумент
         case OP_CALL: // Учитывает все поля сериализованного вызова.
             return 9; // Опкод, адрес функции и число аргументов.
@@ -136,6 +137,14 @@ int bytecode_write_file(const Bytecode* bc, const char* filename) { // Сери�
                 fclose(file); // Закрываем файл при ошибке записи
                 return 1; // Сообщаем об ошибке записи
             } // Завершаем обработку ошибки записи PUSH
+        } else if (ins->op == OP_NEW_ARRAY) { // Сериализует фиксированный размер массива.
+            char* end = NULL; // Проверяет, что аргумент полностью является целым числом.
+            long size = strtol(ins->arg ? ins->arg : "", &end, 10); // Разбирает операнд размера.
+            if (!ins->arg || !end || *end != '\0' || size <= 0 || size > INT32_MAX ||
+                !write_u32_le(file, (uint32_t)size)) { // Отклоняет неверный размер или сбой записи.
+                fclose(file); // Закрывает файл после ошибки сериализации.
+                return 1; // Передаёт вызывающему коду неуспешную запись.
+            } // Завершает сериализацию размера.
         } else if (ins->op == OP_EXIT) { // Обрабатываем инструкцию завершения
             int32_t value = (int32_t)strtol(ins->arg ? ins->arg : "0", NULL, 10); // Разбираем код завершения
             if (!write_u32_le(file, (uint32_t)value)) { // Проверяем ошибку записи EXIT

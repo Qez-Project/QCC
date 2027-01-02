@@ -62,6 +62,8 @@ const char* token_type_name(TokenType type) { // Имя типа токена | 
         case TOK_SLASH_ASSIGN: return "'/='";         // Присваивание делением
         case TOK_LPAREN:    return "'('";            // Левая скобка | Left paren
         case TOK_RPAREN:    return "')'";            // Правая скобка | Right paren
+        case TOK_LBRACKET:  return "'['";            // Левая квадратная скобка.
+        case TOK_RBRACKET:  return "']'";            // Правая квадратная скобка.
         case TOK_PRINT:     return "'print'";        // Ключевое слово print | print keyword
         case TOK_PRINTLN:   return "'println'";        // Ключевое слово println
         case TOK_IF:        return "'if'";           // Ключевое слово if | if keyword
