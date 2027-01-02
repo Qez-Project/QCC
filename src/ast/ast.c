@@ -222,6 +222,16 @@ ASTNode* ast_while_create(ASTNode* condition, ASTNode* body) { // Создаёт
     return (ASTNode*)node; // Возвращает специализированный узел как общий ASTNode.
 } // Завершает создание узла цикла.
 
+ASTNode* ast_for_create(ASTNode* initializer, ASTNode* condition, ASTNode* increment, ASTNode* body) { // Создаёт узел цикла for.
+    ForNode* node = xmalloc(sizeof(ForNode)); // Выделяет память для частей цикла.
+    node->base.type = NODE_FOR; // Помечает узел как цикл for.
+    node->initializer = initializer; // Сохраняет начальную инструкцию.
+    node->condition = condition; // Сохраняет условие или NULL.
+    node->increment = increment; // Сохраняет шаг или NULL.
+    node->body = body; // Сохраняет тело цикла.
+    return (ASTNode*)node; // Возвращает специализированный узел как общий ASTNode.
+} // Завершает создание узла цикла for.
+
 ASTNode* ast_break_create(void) { // Создаёт узел break.
     ASTNode* node = xmalloc(sizeof(ASTNode)); // Выделяет память для листового узла управления циклом.
     node->type = NODE_BREAK; // Помечает узел как выход из цикла.
@@ -369,6 +379,15 @@ void ast_free(ASTNode* node) { // Освобождает узел AST и все 
             ast_free(n->body); // Освобождает тело цикла.
             break; // Завершает обработку узла цикла.
         } // Завершает отдельную ветку NODE_WHILE.
+
+        case NODE_FOR: { // Освобождает все части цикла for.
+            ForNode* n = (ForNode*)node; // Получает части цикла.
+            ast_free(n->initializer); // Освобождает начальную инструкцию.
+            ast_free(n->condition); // Освобождает условие, если оно задано.
+            ast_free(n->increment); // Освобождает шаг, если он задан.
+            ast_free(n->body); // Освобождает тело цикла.
+            break; // Завершает обработку цикла for.
+        } // Завершает отдельную ветку NODE_FOR.
 
         case NODE_EXPR_STMT: { // Освобождает выражение самостоятельного оператора.
             ExprStmtNode* n = (ExprStmtNode*)node; // Приводит общий указатель к структуре expression statement.

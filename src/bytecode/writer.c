@@ -9,7 +9,7 @@
 #include <stdint.h> // Подключаем фиксированные целочисленные типы
 #include <stdlib.h> // Подключаем преобразование строк и общие определения
 #include <string.h> // Подключаем функции копирования и длины строк
-#include <native_targets.h> // Использует те же зарезервированные ID, что и QezVM.
+#include "../common/native_targets.h" // Использует зарезервированные ID native-вызовов QezVM.
 
 #define QEZVM_MAGIC 0x515A564D // Определяем магическое число формата QZVM
 

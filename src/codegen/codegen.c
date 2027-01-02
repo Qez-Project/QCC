@@ -18,7 +18,7 @@
 #include <string.h> // strcmp | strcmp
 #include <stdlib.h> // free | free
 #include <stdint.h> // uint32_t для идентификатора нативного вызова.
-#include <native_targets.h> // Разделяемые с QezVM ID native-вызовов.
+#include "../common/native_targets.h" // Зарезервированные ID native-вызовов QezVM.
 #include "../common/xalloc.h" // xrealloc | xrealloc
 
 static int native_target_for_name(const char* name, uint32_t* target) { // Преобразует имя встроенной функции в зарезервированную цель.
@@ -53,6 +53,9 @@ typedef struct LoopContext { // Контекст переходов для те�
     int* break_jumps; // Индексы переходов, которые выходят из этого цикла.
     int break_count; // Число отложенных переходов break.
     int break_capacity; // Выделенная ёмкость списка переходов break.
+    int* continue_jumps; // Индексы continue, чей адрес шага цикла ещё неизвестен.
+    int continue_count; // Число отложенных переходов continue.
+    int continue_capacity; // Выделенная ёмкость списка переходов continue.
 } LoopContext; // Контекст управления циклом.
 
 static void loop_add_break(LoopContext* loop, int jump_index) { // Сохраняет переход break до определения конца цикла.
@@ -63,6 +66,15 @@ static void loop_add_break(LoopContext* loop, int jump_index) { // Сохран�
     } // Завершает проверку ёмкости списка.
     loop->break_jumps[loop->break_count++] = jump_index; // Добавляет индекс перехода к списку.
 } // Завершает сохранение перехода break.
+
+static void loop_add_continue(LoopContext* loop, int jump_index) { // Сохраняет continue до определения шага цикла.
+    if (loop->continue_count >= loop->continue_capacity) {
+        loop->continue_capacity = loop->continue_capacity ? loop->continue_capacity * 2 : 4;
+        loop->continue_jumps = xrealloc(loop->continue_jumps,
+                                        sizeof(int) * (size_t)loop->continue_capacity);
+    }
+    loop->continue_jumps[loop->continue_count++] = jump_index;
+} // Завершает сохранение перехода continue.
 
 static void emit_conversion(Bytecode* bc, ValueType type) { // Преобразует значение стека к объявленному типу.
     if (type == TYPE_FLOAT) bytecode_add(bc, OP_TO_FLOAT, ""); // Нормализует результат к float.
@@ -210,7 +222,8 @@ static int gen_node(Bytecode* bc, const ASTNode* node, LoopContext* loop) { // �
             int false_jump = bc->count; // Запоминает переход для выхода при ложном условии.
             bytecode_add(bc, OP_JUMP_IF_FALSE, "0"); // Временно оставляет адрес выхода незаполненным.
 
-            LoopContext current = {loop_start, NULL, 0, 0}; // Устанавливает контекст переходов этого цикла.
+            LoopContext current = {0}; // Создаёт контекст переходов этого цикла.
+            current.continue_target = loop_start; // Continue повторно проверяет условие while.
             if (gen_node(bc, n->body, &current) != 0) { // Генерирует тело с контекстом текущего цикла.
                 free(current.break_jumps); // Освобождает список переходов при ошибке.
                 return -1; // Прерывает генерацию.
@@ -237,8 +250,72 @@ static int gen_node(Bytecode* bc, const ASTNode* node, LoopContext* loop) { // �
                 } // Завершает исправление одного break.
             } // Завершает исправление всех переходов break.
             free(current.break_jumps); // Освобождает список после исправления адресов.
+            free(current.continue_jumps); // Освобождает пустой список continue.
             return 0; // Сообщает об успешной генерации цикла.
         } // Завершает обработку while.
+
+        case NODE_FOR: { // Генерирует цикл с инициализатором, условием и шагом.
+            const ForNode* n = (const ForNode*)node;
+            if (n->initializer && gen_node(bc, n->initializer, loop) != 0) return -1;
+
+            int loop_start = bc->count;
+            if (n->condition) {
+                if (gen_node(bc, n->condition, loop) != 0) return -1;
+            } else {
+                bytecode_add(bc, OP_PUSH_BOOL, "1");
+            }
+            int false_jump = bc->count;
+            bytecode_add(bc, OP_JUMP_IF_FALSE, "0");
+
+            LoopContext current = {0};
+            current.continue_target = -1;
+            if (gen_node(bc, n->body, &current) != 0) {
+                free(current.break_jumps);
+                free(current.continue_jumps);
+                return -1;
+            }
+
+            int increment_target = bc->count;
+            for (int i = 0; i < current.continue_count; i++) {
+                if (!bytecode_patch_jump(bc, current.continue_jumps[i], increment_target)) {
+                    fprintf(stderr, "error: could not patch for continue\n");
+                    free(current.break_jumps);
+                    free(current.continue_jumps);
+                    return -1;
+                }
+            }
+            if (n->increment && gen_node(bc, n->increment, &current) != 0) {
+                free(current.break_jumps);
+                free(current.continue_jumps);
+                return -1;
+            }
+            bytecode_add(bc, OP_JUMP, "0");
+            if (!bytecode_patch_jump(bc, bc->count - 1, loop_start)) {
+                fprintf(stderr, "error: could not patch for loop\n");
+                free(current.break_jumps);
+                free(current.continue_jumps);
+                return -1;
+            }
+
+            int loop_end = bc->count;
+            if (!bytecode_patch_jump(bc, false_jump, loop_end)) {
+                fprintf(stderr, "error: could not patch for condition\n");
+                free(current.break_jumps);
+                free(current.continue_jumps);
+                return -1;
+            }
+            for (int i = 0; i < current.break_count; i++) {
+                if (!bytecode_patch_jump(bc, current.break_jumps[i], loop_end)) {
+                    fprintf(stderr, "error: could not patch break\n");
+                    free(current.break_jumps);
+                    free(current.continue_jumps);
+                    return -1;
+                }
+            }
+            free(current.break_jumps);
+            free(current.continue_jumps);
+            return 0;
+        } // Завершает обработку for.
 
         case NODE_BREAK: { // Генерирует выход из ближайшего цикла.
             if (!loop) { // Защищает генератор от некорректного AST.
@@ -256,9 +333,15 @@ static int gen_node(Bytecode* bc, const ASTNode* node, LoopContext* loop) { // �
                 fprintf(stderr, "error: continue outside loop\n"); // Сообщает об отсутствии цикла.
                 return -1; // Прерывает генерацию.
             } // Завершает проверку контекста цикла.
-            char target[32]; // Резервирует текстовый буфер адреса проверки.
-            snprintf(target, sizeof(target), "%d", loop->continue_target); // Направляет переход на повторную проверку условия.
-            bytecode_add(bc, OP_JUMP, target); // Возвращает управление на проверку условия.
+            if (loop->continue_target >= 0) {
+                char target[32]; // Резервирует текстовый буфер адреса перехода.
+                snprintf(target, sizeof(target), "%d", loop->continue_target);
+                bytecode_add(bc, OP_JUMP, target);
+            } else {
+                int jump = bc->count;
+                bytecode_add(bc, OP_JUMP, "0");
+                loop_add_continue(loop, jump);
+            }
             return 0; // Сообщает об успешной генерации.
         } // Завершает обработку continue.
 

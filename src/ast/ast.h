@@ -45,7 +45,8 @@ typedef enum { // Тип узла AST | AST node type
     NODE_BREAK,    // Немедленный выход из текущего цикла.
     NODE_CONTINUE, // Переход к проверке условия текущего цикла.
     NODE_EXPR_STMT, // Выражение, используемое как самостоятельный оператор.
-    NODE_IMPORT // Директива подключения модуля.
+    NODE_IMPORT, // Директива подключения модуля.
+    NODE_FOR // Цикл с инициализатором, условием, шагом и телом.
 } NodeType; // Типы узлов, различаемые при обходе AST.
 
 typedef enum { // Тип значения, который хранится в объявлении переменной.
@@ -211,6 +212,14 @@ typedef struct { // Данные цикла while.
     ASTNode* body; // Блок, выполняемый пока условие истинно.
 } WhileNode; // Полный узел цикла.
 
+typedef struct { // Данные цикла for.
+    ASTNode base; // Позволяет использовать ForNode как общий ASTNode.
+    ASTNode* initializer; // Необязательное объявление или выражение перед циклом.
+    ASTNode* condition; // Необязательное условие, NULL означает true.
+    ASTNode* increment; // Необязательное выражение после каждой итерации.
+    ASTNode* body; // Блок, выполняемый на каждой итерации.
+} ForNode; // Полный узел цикла for.
+
 typedef struct { // Данные самостоятельного выражения-оператора.
     ASTNode base; // Позволяет использовать ExprStmtNode как общий ASTNode.
     ASTNode* expression; // Выражение, результат которого нужно удалить со стека.
@@ -252,6 +261,7 @@ ASTNode* ast_print_create(ASTNode* value); // Создаёт узел print бе
 ASTNode* ast_println_create(ASTNode* value); // Создаёт узел println с переносом строки.
 ASTNode* ast_if_create(ASTNode* condition, ASTNode* then_branch, ASTNode* else_branch); // Создаёт узел условия с двумя ветками.
 ASTNode* ast_while_create(ASTNode* condition, ASTNode* body); // Создаёт узел цикла while.
+ASTNode* ast_for_create(ASTNode* initializer, ASTNode* condition, ASTNode* increment, ASTNode* body); // Создаёт узел цикла for.
 ASTNode* ast_break_create(void); // Создаёт узел выхода из цикла.
 ASTNode* ast_continue_create(void); // Создаёт узел перехода к следующей итерации.
 ASTNode* ast_expr_stmt_create(ASTNode* expression); // Создаёт узел самостоятельного выражения-оператора.

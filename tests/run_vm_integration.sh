@@ -67,6 +67,7 @@ run_from_tmp() {
 }
 
 run_case while "$ROOT/tests/cases/while.q" "$ROOT/tests/expected_vm/while.stdout" 0 &&
+    run_case for "$ROOT/tests/cases/for.q" "$ROOT/tests/expected_vm/for.stdout" 0 &&
     run_case break_continue "$ROOT/tests/cases/break_continue.q" "$ROOT/tests/expected_vm/break_continue.stdout" 0 &&
     # Confirms that a computed return value becomes main's process exit status.
     run_case return_expression "$ROOT/tests/cases/return_expression.q" "$ROOT/tests/expected_vm/return_expression.stdout" 5 &&

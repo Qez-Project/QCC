@@ -10,7 +10,6 @@ QEZVM_DIR ?= ../QezVM
 PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
 LIBDIR ?= $(PREFIX)/lib
-CPPFLAGS += -I$(QEZVM_DIR)/include
 SRC   := $(wildcard src/*.c src/*/*.c)
 OBJ   := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(SRC))
 DEP   := $(OBJ:.o=.d)

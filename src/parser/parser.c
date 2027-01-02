@@ -853,6 +853,152 @@ static ASTNode* parse_while_statement(Parser* p) { // Разбирает цик�
     return ast_while_create(condition, (ASTNode*)body); // Создаёт узел цикла с условием и телом
 } // Завершает разбор цикла while
 
+static ASTNode* parse_for_clause(Parser* p) { // Разбирает присваивание или выражение в заголовке for.
+    if (check(p, TOK_IDENT) && p->pos + 1 < p->count &&
+        is_assignment_operator(p->toks[p->pos + 1].type)) {
+        Token name = advance(p); // Сохраняет имя целевой переменной.
+        Token op = advance(p); // Сохраняет оператор присваивания.
+        ParserSymbol* symbol = find_symbol(p, name.value); // Ищет объявление переменной.
+        if (!symbol) {
+            char message[128];
+            snprintf(message, sizeof(message), "assignment to undeclared variable '%s'", name.value);
+            parser_error(p, name.line, message);
+            return NULL;
+        }
+        if (op.type != TOK_ASSIGN && !symbol->initialized) {
+            char message[128];
+            snprintf(message, sizeof(message), "variable '%s' used before initialization", name.value);
+            parser_error(p, name.line, message);
+            return NULL;
+        }
+
+        ASTNode* value = parse_expression(p); // Разбирает правую часть.
+        if (!value) return NULL;
+        ValueType value_type = expression_type(p, value);
+        if (op.type == TOK_ASSIGN) {
+            if (!can_initialize(symbol->type, value_type)) {
+                char message[160];
+                snprintf(message, sizeof(message), "cannot assign %s to %s variable '%s'",
+                         value_type_name(value_type), value_type_name(symbol->type), name.value);
+                parser_error(p, name.line, message);
+                ast_free(value);
+                return NULL;
+            }
+        } else if (!is_numeric_type(symbol->type) || !is_numeric_type(value_type) ||
+                   !can_initialize(symbol->type, promote_numeric_types(symbol->type, value_type))) {
+            parser_error(p, name.line, "compound assignment requires numeric values");
+            ast_free(value);
+            return NULL;
+        } else {
+            const char* binary_op =
+                op.type == TOK_PLUS_ASSIGN ? "+" :
+                op.type == TOK_MINUS_ASSIGN ? "-" :
+                op.type == TOK_STAR_ASSIGN ? "*" : "/";
+            value = ast_binary_create(binary_op, ast_var_create(symbol->storage_name), value);
+        }
+        symbol->initialized = 1;
+        return ast_assign_create(symbol->storage_name, symbol->type, value);
+    }
+
+    ASTNode* expression = parse_expression(p); // Разбирает самостоятельное выражение.
+    if (!expression) return NULL;
+    return ast_expr_stmt_create(expression);
+} // Завершает разбор выражения заголовка for.
+
+static ASTNode* parse_for_statement(Parser* p) { // Разбирает цикл с тремя необязательными частями заголовка.
+    if (!expect(p, TOK_LPAREN, NULL)) return NULL;
+    begin_scope(p); // Переменная инициализатора видна только внутри цикла.
+
+    ASTNode* initializer = NULL;
+    if (match(p, TOK_SEMICOLON)) {
+        initializer = NULL;
+    } else if (match(p, TOK_LET)) {
+        initializer = parse_variable_declaration(p, TYPE_UNKNOWN);
+    } else if (match(p, TOK_INT)) {
+        initializer = parse_variable_declaration(p, TYPE_INT);
+    } else if (match(p, TOK_SHORT)) {
+        initializer = parse_variable_declaration(p, TYPE_SHORT);
+    } else if (match(p, TOK_FLOAT)) {
+        initializer = parse_variable_declaration(p, TYPE_FLOAT);
+    } else if (match(p, TOK_LONG)) {
+        initializer = parse_variable_declaration(p, TYPE_LONG);
+    } else if (match(p, TOK_BOOL)) {
+        initializer = parse_variable_declaration(p, TYPE_BOOL);
+    } else if (match(p, TOK_DOUBLE)) {
+        initializer = parse_variable_declaration(p, TYPE_DOUBLE);
+    } else if (match(p, TOK_STRING_TYPE)) {
+        initializer = parse_variable_declaration(p, TYPE_STRING);
+    } else if (match(p, TOK_CHAR_TYPE)) {
+        initializer = parse_variable_declaration(p, TYPE_CHAR);
+    } else {
+        initializer = parse_for_clause(p);
+        if (initializer && !expect(p, TOK_SEMICOLON, NULL)) {
+            ast_free(initializer);
+            initializer = NULL;
+        }
+    }
+    if (p->had_error) {
+        ast_free(initializer);
+        end_scope(p);
+        return NULL;
+    }
+
+    ASTNode* condition = NULL;
+    if (!check(p, TOK_SEMICOLON)) {
+        condition = parse_expression(p);
+        if (!condition) {
+            ast_free(initializer);
+            end_scope(p);
+            return NULL;
+        }
+        ValueType condition_type = expression_type(p, condition);
+        if (condition_type == TYPE_VOID || condition_type == TYPE_UNKNOWN) {
+            parser_error(p, peek(p).line, "for condition must produce a value");
+            ast_free(initializer);
+            ast_free(condition);
+            end_scope(p);
+            return NULL;
+        }
+    }
+    if (!expect(p, TOK_SEMICOLON, NULL)) {
+        ast_free(initializer);
+        ast_free(condition);
+        end_scope(p);
+        return NULL;
+    }
+
+    ASTNode* increment = NULL;
+    if (!check(p, TOK_RPAREN)) {
+        increment = parse_for_clause(p);
+        if (!increment) {
+            ast_free(initializer);
+            ast_free(condition);
+            end_scope(p);
+            return NULL;
+        }
+    }
+    if (!expect(p, TOK_RPAREN, NULL)) {
+        ast_free(initializer);
+        ast_free(condition);
+        ast_free(increment);
+        end_scope(p);
+        return NULL;
+    }
+
+    p->loop_depth++;
+    BlockNode* body = parse_block(p);
+    p->loop_depth--;
+    if (!body) {
+        ast_free(initializer);
+        ast_free(condition);
+        ast_free(increment);
+        end_scope(p);
+        return NULL;
+    }
+    end_scope(p);
+    return ast_for_create(initializer, condition, increment, (ASTNode*)body);
+} // Завершает разбор цикла for.
+
 // === ОБНОВЛЕНО: print теперь требует скобки () ===
 static ASTNode* parse_statement(Parser* p) { // Разбирает один оператор
     if (check(p, TOK_IMPORT)) { // Запрещает директивы импорта внутри тела функции.
@@ -861,6 +1007,7 @@ static ASTNode* parse_statement(Parser* p) { // Разбирает один оп
     } // Завершает проверку места директивы.
     if (match(p, TOK_IF)) return parse_if_statement(p); // Перенаправляет разбор условия
     if (match(p, TOK_WHILE)) return parse_while_statement(p); // Перенаправляет разбор цикла
+    if (match(p, TOK_FOR)) return parse_for_statement(p); // Перенаправляет разбор цикла for.
 
     if (match(p, TOK_BREAK)) { // Распознаёт выход из цикла
         if (p->loop_depth == 0) { // Запрещает break вне тела цикла

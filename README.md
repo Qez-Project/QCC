@@ -36,7 +36,7 @@ To save bytecode to a file, specify a name after `-o`. QCC automatically adds th
 # Creates test.qc
 ```
 
-`make test` runs compiler tests and integration scenarios: QCC saves `.qc`, QezVM executes it, and the tests compare stdout and the exit code. It covers loops, `break`/`continue`, computed `return`, `add` functions, `void` calls, recursion, and preservation of the caller's variables.
+`make test` runs compiler tests and integration scenarios: QCC saves `.qc`, QezVM executes it, and the tests compare stdout and the exit code. It covers `while`/`for` loops, `break`/`continue`, computed `return`, `add` functions, `void` calls, recursion, and preservation of the caller's variables.
 
 Functions are defined by return type, name, and typed parameters, e.g. `int add(int a, int b)`. Signatures are collected for the whole source file, so a function can be defined after its call site. Only definitions in a single `.q` file are supported so far; prototypes and `import` are not available yet. The entry point is `int main()` with no parameters; its `return` sets the process exit code. By default QezVM is expected in the neighboring `../QezVM` directory; for a different path, set `QEZVM_DIR`.
 
@@ -44,7 +44,7 @@ Functions are defined by return type, name, and typed parameters, e.g. `int add(
 
 `print(...)` outputs a value without a trailing newline; `println(...)` adds a newline after the output.
 A variable can be changed by assignment, e.g. `x = 20;`.
-Supported features include `if`/`else if`/`else` conditions, `while` loops, comparisons `==`, `!=`, `<`, `<=`, `>`, `>=`, and logical `&&`, `||`, `!`. Logical `&&` and `||` use short-circuit evaluation; unary minus produces negative numbers. Inside loops, `break;` and `continue;` are available. Compound assignments `+=`, `-=`, `*=`, `/=` are also supported.
+Supported features include `if`/`else if`/`else` conditions, `while` and `for` loops, comparisons `==`, `!=`, `<`, `<=`, `>`, `>=`, and logical `&&`, `||`, `!`. The `for` header accepts an optional declaration or expression initializer, optional condition, and optional assignment/expression step, e.g. `for (int i = 0; i < 10; i += 1)`. Logical `&&` and `||` use short-circuit evaluation; unary minus produces negative numbers. Inside loops, `break;` and `continue;` are available. Compound assignments `+=`, `-=`, `*=`, `/=` are also supported.
 Standalone expressions such as `42;` are allowed as statements; their result is discarded.
 Single-line comments start with `//` and run to the end of the line.
 
@@ -107,7 +107,7 @@ println("Say Hello Qora!");
 
 `print(...)` выводит значение без переноса строки; `println(...)` переносит строку после вывода.
 Переменную можно изменить присваиванием, например `x = 20;`.
-Поддерживаются условия `if`/`else if`/`else`, циклы `while`, сравнения `==`, `!=`, `<`, `<=`, `>` и `>=`, а также логические `&&`, `||` и `!`. Логические `&&` и `||` вычисляются с коротким замыканием; унарный минус задаёт отрицательные числа. Внутри цикла доступны `break;` и `continue;`. Также поддерживаются составные присваивания `+=`, `-=`, `*=` и `/=`.
+Поддерживаются условия `if`/`else if`/`else`, циклы `while` и `for`, сравнения `==`, `!=`, `<`, `<=`, `>` и `>=`, а также логические `&&`, `||` и `!`. В заголовке `for` можно указать необязательные инициализатор (объявление или выражение), условие и шаг (присваивание или выражение), например `for (int i = 0; i < 10; i += 1)`. Логические `&&` и `||` вычисляются с коротким замыканием; унарный минус задаёт отрицательные числа. Внутри цикла доступны `break;` и `continue;`. Также поддерживаются составные присваивания `+=`, `-=`, `*=` и `/=`.
 Самостоятельные выражения, например `42;`, допустимы как операторы; их результат отбрасывается.
 Однострочные комментарии начинаются с `//` и продолжаются до конца строки.
 

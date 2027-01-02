@@ -1,0 +1,9 @@
+#ifndef QCC_NATIVE_TARGETS_H
+#define QCC_NATIVE_TARGETS_H
+
+#include <stdint.h>
+
+#define QEZVM_NATIVE_PRINT_TARGET UINT32_MAX
+#define QEZVM_NATIVE_PRINTLN_TARGET (UINT32_MAX - UINT32_C(1))
+
+#endif
